@@ -5,6 +5,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../miniprogram');
 const app = require('../miniprogram/app.json');
 const api = require('../miniprogram/services/api');
+const { clips, createEncouragement } = require('../miniprogram/services/encouragement');
 const { createInitialState } = require('../miniprogram/services/repositories/initial-state');
 const { parentPin } = require('../miniprogram/services/parent-pin');
 
@@ -88,14 +89,24 @@ test('a directly opened parent page waits for PIN validation before loading its 
   }
 });
 
-test('home plays encouragement only for new successful check-ins when voice is enabled', async () => {
+test('encouragement can choose any first clip and excludes the previous clip', () => {
+  for (const [index, clip] of clips.entries()) {
+    const random = () => (index + 0.5) / clips.length;
+    const encouragement = createEncouragement(() => null, random);
+    assert.equal(encouragement.next(), clip);
+    assert.notEqual(encouragement.next(), clip);
+  }
+});
+
+test('home plays matching encouragement only for new successful check-ins when voice is enabled', async () => {
   const original = api.checkInTask;
   const writes = new Map();
   const played = [];
+  const titles = [];
   const input = { currentTarget: { dataset: { taskId: 'task-1' } } };
   global.wx = {
     setStorageSync: (key, value) => writes.set(key, value),
-    showToast() {},
+    showToast: ({ title }) => titles.push(title),
     getFileSystemManager: () => ({ readFileSync: (path) => path, writeFileSync: (path, bytes) => played.push(bytes), unlinkSync() {} }),
     env: { USER_DATA_PATH: 'wxfile://usr' },
     createInnerAudioContext: () => ({ onEnded() {}, onError() {}, play() {}, destroy() {} })
@@ -107,7 +118,9 @@ test('home plays encouragement only for new successful check-ins when voice is e
     api.checkInTask = async () => ({ alreadyCompleted: false });
     await page.onCheckTask(input);
     await page.onCheckTask(input);
-    assert.deepEqual(played.map((path) => path.split('/').pop()), ['encouragement-01.wav', 'encouragement-02.wav']);
+    assert.equal(played.length, 2);
+    assert.notEqual(played[0], played[1]);
+    assert.deepEqual(titles, played.map((file) => clips.find((clip) => clip.file === file).text + ' +1 分'));
 
     api.checkInTask = async () => ({ alreadyCompleted: true });
     await page.onCheckTask(input);

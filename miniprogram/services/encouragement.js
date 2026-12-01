@@ -21,8 +21,8 @@ const clips = [
   file: 'assets/encouragement/encouragement-' + ('0' + (index + 1)).slice(-2) + '.wav'
 }));
 
-function createEncouragement(platform) {
-  let nextIndex = 0;
+function createEncouragement(platform, random = Math.random) {
+  let lastClip;
   let stopPlayback;
 
   function stop() {
@@ -31,9 +31,9 @@ function createEncouragement(platform) {
 
   return {
     next() {
-      const clip = clips[nextIndex];
-      nextIndex = (nextIndex + 1) % clips.length;
-      return clip;
+      const choices = clips.filter((clip) => clip !== lastClip);
+      lastClip = choices[Math.floor(random() * choices.length)];
+      return lastClip;
     },
     play(clip) {
       stop();

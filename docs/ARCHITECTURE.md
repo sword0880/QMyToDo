@@ -23,7 +23,7 @@
 | 领域 | miniprogram/domain | 纯规则；shared/domain 兼容测试入口，避免打包越根引用 |
 | 备份 | services/local-backup.js、pages/data-backup | v1 容器/v2 快照兼容、全量/分年导出与恢复、批次校验、容量提示、异常候选恢复 |
 | 家长验证 | services/parent-pin.js、services/parent-page.js | 设备缓存保存带随机盐的 bcrypt 校验值和限次状态，管理页面验证后加载业务数据，凭当前 PIN 或恢复码管理凭据 |
-| 打卡语音 | services/encouragement.js、assets/encouragement | 16 条随包 WAV。首页拿到新增打卡结果后播放，语音状态和业务提交独立 |
+| 打卡语音 | services/encouragement.js、assets/encouragement | 16 条随包 WAV。新增打卡后排除上次话术再随机选一句，语音与文字共用同一条话术 |
 | 第二阶段 | cloudfunctions | 云端事务、可信身份、权限预研 |
 | 文档 | docs | 需求、设计、架构、实施、问题清单 |
 
