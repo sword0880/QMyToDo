@@ -1,4 +1,6 @@
-<view class="page">
+<import src="../../templates/parent-lock.wxml" />
+<template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
+<view wx:else class="page">
   <view class="card">
     <view class="section-title">{{editingTaskId ? '编辑事项' : '新增事项'}}</view>
     <view class="label">名称</view>

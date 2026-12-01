@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const { parentPage } = require('../../services/parent-page');
 
 const errorText = {
   INVALID_CORRECTION_REASON: '请输入 1–120 字的纠错原因',
@@ -11,7 +12,7 @@ const errorText = {
 };
 function requestId() { return 'fix-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000); }
 
-Page({
+Page(parentPage({
   data: { loading: true, busy: false, children: [], childId: '', child: null, kind: 'completions',
     rows: [], total: 0, hasMore: false, from: '', to: '', correctionId: '', reason: '', delta: '' },
   async onLoad(options = {}) {
@@ -89,4 +90,4 @@ Page({
     });
   },
   showError(error) { wx.showToast({ title: errorText[error && error.message] || '操作失败，请检查记录或备份后重试', icon: 'none' }); }
-});
+}));

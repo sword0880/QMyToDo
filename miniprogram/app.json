@@ -6,7 +6,8 @@
     "pages/prize-management/index",
     "pages/data-backup/index",
     "pages/task-management/index",
-    "pages/history/index"
+    "pages/history/index",
+    "pages/parent-pin/index"
   ],
   "window": {
     "navigationBarTitleText": "QMyToDo 小小成长计划",

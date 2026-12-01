@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const { parentPage } = require('../../services/parent-page');
 const { getLocalBusinessDate } = require('../../utils/date');
 
 const DAYS = ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => ({ label, value: index + 1 }));
@@ -12,7 +13,7 @@ const errorText = {
   INVALID_TASK_ORDER: '排序参数错误'
 };
 
-Page({
+Page(parentPage({
   data: { loading: true, busy: false, children: [], tasks: [], editingTaskId: '', title: '', icon: '⭐',
     applicableChildIds: [], effectiveFrom: '', repeat: 'daily', weekdays: [], dayOptions: DAYS, childOptions: [], enabled: true },
   onShow() { this.load(); },
@@ -91,4 +92,4 @@ Page({
       } });
   },
   showError(error) { wx.showToast({ title: errorText[error && error.message] || '操作失败，原数据未更改，请重试', icon: 'none' }); }
-});
+}));

@@ -217,3 +217,63 @@ test('quota and access errors fail safely without silently creating replacement 
   assert.equal(empty.files.size, 0);
   assert.equal(empty.cache.has(POINTER), false);
 });
+
+test('year partition preserves old years, changes only the active year, and handles cross-year reversal', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2025-12-31T12:00:00Z') });
+  const h = harness(), repo = h.newRepository();
+  const first = await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const index = () => JSON.parse(h.files.get('/user/qmytodo-main-' + h.cache.get(POINTER).activeSlot + '.json'));
+  const old = index();
+  assert.equal(old.format, 'QMyToDo.YearIndex');
+  assert.deepEqual(old.years.map(ref => ref.year), ['2025']);
+  const oldFile = old.years[0].file, oldText = h.files.get('/user/' + oldFile);
+  t.mock.timers.tick(86400000);
+  await h.newRepository().checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const second = index();
+  assert.deepEqual(second.years.map(ref => ref.year), ['2025', '2026']);
+  assert.equal(second.years[0].file, oldFile);
+  await h.newRepository().correction({ childId: 'child-1', kind: 'reversal', requestId: 'across-year', completionId: first.completion.completionId, reason: '旧年误打卡' });
+  const third = index();
+  assert.equal(third.years[0].file, oldFile);
+  assert.equal(h.files.get('/user/' + oldFile), oldText);
+  assert.notEqual(third.years[1].file, second.years[1].file);
+  const backup = createBackupService(h.store);
+  const data = JSON.parse(backup.exportBackup()).data;
+  assert.equal(data.children[0].pointBalance, 1);
+  assert.equal(data.children[0].dailyPointBalance, 1);
+  assert.equal(data.corrections[0].originalBusinessDate, '2025-12-31');
+  assert.equal(backup.exportAnnualBackup().files.length, 3);
+});
+
+test('failed year index publish does not change active year references or logical records', async () => {
+  const h = harness(), repo = h.newRepository();
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const pointer = h.cache.get(POINTER);
+  const committed = h.files.get('/user/qmytodo-main-' + pointer.activeSlot + '.json');
+  const refs = JSON.parse(committed).years.map(ref => [ref.file, h.files.get('/user/' + ref.file)]);
+  const before = h.driver.get(STORAGE_KEY);
+  h.failPointer(true);
+  await assert.rejects(repo.checkInTask({ childId: 'child-1', taskId: 'task_bed' }), /POINTER_WRITE_FAILED/);
+  assert.deepEqual(h.cache.get(POINTER), pointer);
+  assert.deepEqual(h.driver.get(STORAGE_KEY), before);
+  refs.forEach(([file, text]) => assert.equal(h.files.get('/user/' + file), text));
+});
+
+test('monolithic v2 file migrates to year index without data loss; missing year fails closed', async () => {
+  const h = harness(), repo = h.newRepository();
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const data = h.driver.get(STORAGE_KEY);
+  const current = h.cache.get(POINTER);
+  h.files.set('/user/qmytodo-main-' + current.activeSlot + '.json', JSON.stringify(data));
+  await h.newRepository().bootstrap();
+  const active = h.cache.get(POINTER);
+  const index = JSON.parse(h.files.get('/user/qmytodo-main-' + active.activeSlot + '.json'));
+  assert.equal(index.format, 'QMyToDo.YearIndex');
+  assert.deepEqual(h.driver.get(STORAGE_KEY), data);
+  const backup = createBackupService(h.store);
+  const annual = backup.exportAnnualBackup();
+  h.files.delete('/user/' + index.years[0].file);
+  await assert.rejects(h.newRepository().bootstrap(), /LOCAL_ACTIVE_PARTITION_INVALID/);
+  backup.restoreAnnualBackup(annual.files.map(row => row.text));
+  assert.equal((await h.newRepository().bootstrap()).children[0].pointBalance, 1);
+});

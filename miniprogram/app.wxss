@@ -44,3 +44,9 @@ button::after {
   font-size: 30rpx;
   font-weight: 700;
 }
+
+.parent-pin-card { max-width: 640rpx; margin: 20rpx auto; }
+.parent-pin-card .primary-button { margin-top: 24rpx; }
+.parent-pin-field { min-height: 84rpx; margin-top: 18rpx; padding: 0 20rpx; border-radius: 18rpx; background: #F1F6FC; color: #34465A; }
+.parent-pin-error { margin-top: 16rpx; color: #A33737; }
+.parent-pin-link { display: block; margin: 20rpx auto 0; color: #345E80; background: #EDF5FC; }

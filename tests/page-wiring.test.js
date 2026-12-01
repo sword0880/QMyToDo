@@ -5,6 +5,8 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../miniprogram');
 const app = require('../miniprogram/app.json');
 const api = require('../miniprogram/services/api');
+const { createInitialState } = require('../miniprogram/services/repositories/initial-state');
+const { parentPin } = require('../miniprogram/services/parent-pin');
 
 function capturePage(route) {
   const modulePath = path.join(root, route + '.js');
@@ -36,12 +38,90 @@ test('all native Mini Program page files, handlers and navigation targets are pr
 
 test('avatar pack has valid PNG headers and stable profile ids', () => {
   const options = require('../miniprogram/config/index').avatarOptions;
-  assert.equal(options.length, 8);
+  assert.equal(options.length, 10);
+  assert.deepEqual(createInitialState().children.map((child) => child.avatarId), ['sheep', 'tiger']);
   for (const option of options) {
     const data = fs.readFileSync(path.join(root, option.image.slice(1)));
     assert.deepEqual(data.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     assert.equal(data.readUInt32BE(16), 160);
     assert.equal(data.readUInt32BE(20), 160);
+  }
+});
+
+test('a directly opened parent page waits for PIN validation before loading its data', async () => {
+  const originalEnabled = parentPin.isEnabled;
+  const originalUnlock = parentPin.unlock;
+  const originalManageTasks = api.manageTasks;
+  let loaded = 0;
+  parentPin.isEnabled = () => true;
+  parentPin.unlock = async (pin) => {
+    if (pin !== '012345') throw new Error('PARENT_PIN_WRONG');
+  };
+  api.manageTasks = async () => { loaded += 1; return { tasks: [], children: [] }; };
+  try {
+    const locked = instance('pages/task-management/index');
+    locked.onLoad({});
+    await locked.onShow();
+    assert.equal(locked.data.parentPrompt, true);
+    assert.equal(locked.data.parentOpen, false);
+    assert.equal(loaded, 0);
+
+    locked.onParentInput({ detail: { value: '111111' } });
+    await locked.onParentUnlock();
+    assert.equal(locked.data.parentOpen, false);
+    assert.equal(locked.data.parentInput, '');
+    locked.onParentInput({ detail: { value: '012345' } });
+    await locked.onParentUnlock();
+    assert.equal(locked.data.parentOpen, true);
+    assert.equal(loaded, 1);
+
+    locked.onUnload();
+    const reopened = instance('pages/task-management/index');
+    reopened.onLoad({});
+    await reopened.onShow();
+    assert.equal(reopened.data.parentOpen, false);
+    assert.equal(loaded, 1);
+  } finally {
+    parentPin.isEnabled = originalEnabled;
+    parentPin.unlock = originalUnlock;
+    api.manageTasks = originalManageTasks;
+  }
+});
+
+test('home plays encouragement only for new successful check-ins when voice is enabled', async () => {
+  const original = api.checkInTask;
+  const writes = new Map();
+  const played = [];
+  const input = { currentTarget: { dataset: { taskId: 'task-1' } } };
+  global.wx = {
+    setStorageSync: (key, value) => writes.set(key, value),
+    showToast() {},
+    getFileSystemManager: () => ({ readFileSync: (path) => path, writeFileSync: (path, bytes) => played.push(bytes), unlinkSync() {} }),
+    env: { USER_DATA_PATH: 'wxfile://usr' },
+    createInnerAudioContext: () => ({ onEnded() {}, onError() {}, play() {}, destroy() {} })
+  };
+  const page = instance('pages/home/index');
+  page.setData({ activeChildId: 'child-1', loading: false });
+  page.loadDashboard = async () => {};
+  try {
+    api.checkInTask = async () => ({ alreadyCompleted: false });
+    await page.onCheckTask(input);
+    await page.onCheckTask(input);
+    assert.deepEqual(played.map((path) => path.split('/').pop()), ['encouragement-01.wav', 'encouragement-02.wav']);
+
+    api.checkInTask = async () => ({ alreadyCompleted: true });
+    await page.onCheckTask(input);
+    api.checkInTask = async () => { throw new Error('TASK_NOT_AVAILABLE'); };
+    await page.onCheckTask(input);
+    page.onToggleEncouragement();
+    assert.equal(writes.get('qmytodo.encouragementEnabled'), false);
+    api.checkInTask = async () => ({ alreadyCompleted: false });
+    await page.onCheckTask(input);
+    assert.equal(played.length, 2);
+  } finally {
+    page.onUnload();
+    api.checkInTask = original;
+    delete global.wx;
   }
 });
 

@@ -1,6 +1,7 @@
 const api = require('../../services/api');
+const { parentPage } = require('../../services/parent-page');
 
-Page({
+Page(parentPage({
   data: {
     loading: true,
     saving: false,
@@ -247,4 +248,4 @@ Page({
     };
     return messages[code] || '操作失败，请稍后重试';
   }
-});
+}));

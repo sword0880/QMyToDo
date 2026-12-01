@@ -230,7 +230,7 @@ function createLocalStateStore(driver) {
     let rawPrevious;
     try { rawPrevious = driver.get(STORAGE_KEY); }
     catch (error) {
-      if (!driver.recover || !driver.captureRecovery || !['INVALID_LOCAL_MANIFEST', 'LOCAL_ACTIVE_FILE_MISSING'].includes(error.message)) throw error;
+      if (!driver.recover || !driver.captureRecovery || !['INVALID_LOCAL_MANIFEST', 'LOCAL_ACTIVE_FILE_MISSING', 'LOCAL_ACTIVE_PARTITION_INVALID'].includes(error.message)) throw error;
       // Never guess which slot committed. Preserve all readable candidate
       // bytes before explicitly publishing the user's already validated backup.
       driver.set(PRE_RESTORE_KEY, driver.captureRecovery(STORAGE_KEY));

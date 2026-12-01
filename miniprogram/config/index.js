@@ -10,6 +10,8 @@ module.exports = {
     { id: 'panda', emoji: '🐼', label: '熊猫' },
     { id: 'frog', emoji: '🐸', label: '青蛙' },
     { id: 'lion', emoji: '🦁', label: '狮子' },
-    { id: 'unicorn', emoji: '🦄', label: '独角兽' }
+    { id: 'unicorn', emoji: '🦄', label: '独角兽' },
+    { id: 'sheep', emoji: '🐑', label: '小羊' },
+    { id: 'tiger', emoji: '🐯', label: '小老虎' }
   ].map((option) => Object.assign({}, option, { image: '/assets/avatars/' + option.id + '.png' }))
 };

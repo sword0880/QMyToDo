@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const config = require('../../config/index');
+const { createEncouragement, VOICE_PREFERENCE } = require('../../services/encouragement');
 
 function avatarImageFor(avatarId) {
   const avatar = config.avatarOptions.find((item) => item.id === avatarId);
@@ -18,7 +19,8 @@ Page({
     children: [],
     activeChildId: '',
     child: null,
-    childAvatar: '🐻', childAvatarImage: avatarImageFor('bear'),
+    childAvatar: '🐑', childAvatarImage: avatarImageFor('sheep'),
+    encouragementEnabled: true,
     tasks: [],
     points: {
       points: 0,
@@ -33,7 +35,26 @@ Page({
   },
 
   onShow() {
+    this._homeHidden = false;
+    try { this.setData({ encouragementEnabled: wx.getStorageSync(VOICE_PREFERENCE) !== false }); }
+    catch (error) { /* A voice preference failure should not affect check-ins. */ }
     this.loadHome();
+  },
+
+  onHide() {
+    this._homeHidden = true;
+    if (this._encouragement) this._encouragement.stop();
+  },
+
+  onUnload() { this.onHide(); },
+
+  onToggleEncouragement() {
+    const enabled = !this.data.encouragementEnabled;
+    try {
+      wx.setStorageSync(VOICE_PREFERENCE, enabled);
+      this.setData({ encouragementEnabled: enabled });
+      if (!enabled && this._encouragement) this._encouragement.stop();
+    } catch (error) { wx.showToast({ title: '无法保存语音设置', icon: 'none' }); }
   },
 
   async loadHome() {
@@ -130,10 +151,17 @@ Page({
         requestId
       });
 
-      wx.showToast({
-        title: result.reversed ? '这次记录已被家长冲正' : result.alreadyCompleted ? '这项已经完成啦' : '太棒啦！+1 分',
-        icon: 'none'
-      });
+      if (!this._homeHidden) {
+        let title = '这项已经完成啦';
+        if (result.reversed) title = '这次记录已被家长冲正';
+        else if (!result.alreadyCompleted) {
+          if (!this._encouragement) this._encouragement = createEncouragement(() => wx);
+          const clip = this._encouragement.next();
+          title = clip.text + ' +1 分';
+          if (this.data.encouragementEnabled) this._encouragement.play(clip);
+        }
+        wx.showToast({ title, icon: 'none' });
+      }
       if (this.data.activeChildId === childId) await this.loadDashboard(childId);
     } catch (error) {
       wx.showToast({ title: this.messageForError(error), icon: 'none' });
@@ -172,6 +200,10 @@ Page({
     wx.navigateTo({ url: '/pages/data-backup/index' });
   },
 
+  onOpenParentPin() {
+    wx.navigateTo({ url: '/pages/parent-pin/index' });
+  },
+
   onPullDownRefresh() {
     const childId = this.data.activeChildId;
     if (childId) {
@@ -194,6 +226,7 @@ Page({
       INVALID_LOCAL_DATA: '本地数据异常，请使用数据备份页恢复有效备份',
       INVALID_LOCAL_MANIFEST: '本地数据提交指针异常，请进入备份恢复页选择有效备份',
       LOCAL_ACTIVE_FILE_MISSING: '活动数据文件缺失，请进入备份恢复页',
+      LOCAL_ACTIVE_PARTITION_INVALID: '年度历史文件异常，请进入备份恢复页',
       LOCAL_STORAGE_FULL: '本地空间不足，已保存数据不受影响，请及时备份',
       FILE_API_UNAVAILABLE: '当前微信版本不支持本地文件，请升级微信',
       UNSUPPORTED_DATA_VERSION: '数据来自更高版本，请升级小程序',

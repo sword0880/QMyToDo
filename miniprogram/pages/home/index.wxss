@@ -65,6 +65,7 @@
 .task-section { margin-top: 10rpx; }
 .task-heading { margin: 24rpx 4rpx 18rpx; }
 .task-tip { color: #9BAAB8; font-size: 22rpx; }
+.encouragement-toggle { margin: 0 0 0 12rpx; background: #EAF4FB; color: #345E80; }
 .task-card { display: flex; align-items: center; background: #FFFFFF; border-radius: 24rpx; padding: 20rpx; margin-bottom: 16rpx; box-shadow: 0 8rpx 24rpx rgba(91,133,173,.06); }
 .task-completed { background: #F0FAF4; }
 .task-icon { width: 66rpx; font-size: 42rpx; }

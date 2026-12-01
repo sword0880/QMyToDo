@@ -196,3 +196,27 @@ test('prize order is persisted without affecting recorded prize results', async 
   await h.repo.managePrizes({ action: 'move', childId: child1, prizeId: data.prizes[1].prizeId, direction: -1 });
   assert.equal((await h.repo.managePrizes({ action: 'list', childId: child1 })).prizes[0].prizeId, data.prizes[1].prizeId);
 });
+
+test('annual backup rejects missing, modified and mixed-batch files before writing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2025-12-31T12:00:00Z') });
+  const h = harness();
+  await check(h);
+  t.mock.timers.tick(86400000);
+  await check(h);
+  const backup = h.backup.exportAnnualBackup();
+  const texts = backup.files.map(row => row.text);
+  assert.equal(texts.length, 3);
+  const target = harness();
+  await target.repo.bootstrap();
+  const before = target.snapshot();
+  assert.throws(() => target.backup.restoreAnnualBackup(texts.slice(0, 2)), /ANNUAL_BACKUP_INCOMPLETE/);
+  const tampered = JSON.parse(texts[2]);
+  tampered.part.rows.completions[0].row.taskSnapshot.title = '伪改';
+  assert.throws(() => target.backup.restoreAnnualBackup([texts[0], texts[1], JSON.stringify(tampered)]), /INVALID_ANNUAL_BACKUP/);
+  const other = h.backup.exportAnnualBackup().files.map(row => row.text);
+  assert.throws(() => target.backup.restoreAnnualBackup([texts[0], texts[1], other[2]]), /ANNUAL_BACKUP_MIXED_BATCH/);
+  assert.deepEqual(target.snapshot(), before);
+  target.backup.restoreAnnualBackup([texts[2], texts[0], texts[1]]);
+  assert.equal(target.snapshot().children[0].pointBalance, 2);
+  assert.equal(target.snapshot().completions.length, 2);
+});

@@ -1,4 +1,6 @@
-<view class="page">
+<import src="../../templates/parent-lock.wxml" />
+<template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
+<view wx:else class="page">
   <view class="card">
     <view class="section-title">选择孩子</view>
     <view class="chips">

@@ -1,0 +1,13 @@
+<template name="parent-lock">
+  <view class="page">
+    <view wx:if="{{parentPrompt}}" class="card parent-pin-card">
+      <view class="section-title">验证家长 PIN</view>
+      <form bindsubmit="onParentUnlock">
+        <input class="parent-pin-field" type="number" password="{{true}}" maxlength="6" value="{{parentInput}}" bindinput="onParentInput" placeholder="输入 6 位数字 PIN" />
+        <view wx:if="{{parentError}}" class="parent-pin-error" aria-role="alert">{{parentError}}</view>
+        <button class="primary-button" form-type="submit" loading="{{parentBusy}}" disabled="{{parentBusy}}">验证</button>
+      </form>
+      <button class="parent-pin-link" size="mini" bindtap="onParentRecovery" disabled="{{parentBusy}}">忘记 PIN</button>
+    </view>
+  </view>
+</template>

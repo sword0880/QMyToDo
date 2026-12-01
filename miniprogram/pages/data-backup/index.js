@@ -1,11 +1,12 @@
 const backup = require('../../services/local-backup');
+const { parentPage } = require('../../services/parent-page');
 
 function call(api, options) {
   return new Promise((resolve, reject) => api(Object.assign({}, options, { success: resolve, fail: reject })));
 }
 
-Page({
-  data: { busy: false, health: null, healthLabel: '', candidates: [] },
+Page(parentPage({
+  data: { busy: false, health: null, healthLabel: '', candidates: [], annualFiles: [], annualImportCount: 0 },
   onShow() { this.refreshHealth(); },
   refreshHealth() {
     const health = backup.getStorageHealth();
@@ -15,15 +16,15 @@ Page({
     this.setData({ health, healthLabel, candidates });
   },
 
-  async shareBackup(previous, slot) {
+  async shareBackup(previous, slot, annualFile) {
     if (this.data.busy) return;
     this.setData({ busy: true });
     let path;
     let fs;
     try {
       if (!wx.shareFileMessage || !wx.getFileSystemManager) throw new Error('FILE_API_UNAVAILABLE');
-      const text = slot !== undefined ? backup.exportCandidate(slot) : previous ? backup.exportPreviousBackup() : backup.exportBackup();
-      const filename = 'QMyToDo-backup-' + Date.now() + '.json';
+      const text = annualFile ? annualFile.text : slot !== undefined ? backup.exportCandidate(slot) : previous ? backup.exportPreviousBackup() : backup.exportBackup();
+      const filename = annualFile ? annualFile.name : 'QMyToDo-backup-' + Date.now() + '.json';
       path = wx.env.USER_DATA_PATH + '/' + filename;
       fs = wx.getFileSystemManager();
       fs.writeFileSync(path, text, 'utf8');
@@ -46,6 +47,62 @@ Page({
   onShowCandidates() {
     if (this.data.busy) return;
     try { this.setData({ showCandidates: true, candidates: backup.listCandidates() }); } catch (error) { this.showError(error); }
+  },
+
+  prepareAnnual(build) {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      const bundle = build();
+      this._annualFiles = bundle.files;
+      this.setData({ annualFiles: bundle.files.map((file) => ({ id: file.id, name: file.name, size: (file.bytes / 1024).toFixed(1) + ' KB' })) });
+    } catch (error) { this.showError(error); }
+    finally { this.setData({ busy: false }); }
+  },
+  onPrepareAnnual() { this.prepareAnnual(() => backup.exportAnnualBackup()); },
+  onPrepareAnnualPrevious() { this.prepareAnnual(() => backup.exportAnnualPreviousBackup()); wx.pageScrollTo({ scrollTop: 0, duration: 150 }); },
+  onPrepareAnnualCandidate(event) { const slot = event.currentTarget.dataset.slot; this.prepareAnnual(() => backup.exportAnnualCandidate(slot)); wx.pageScrollTo({ scrollTop: 0, duration: 150 }); },
+  onShareAnnual(event) {
+    const file = (this._annualFiles || []).find((row) => row.id === String(event.currentTarget.dataset.id));
+    if (file) return this.shareBackup(false, undefined, file);
+  },
+  onResetAnnualImport() { this._annualImportTexts = []; this.setData({ annualImportCount: 0 }); },
+  async onImportAnnual() {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      if (!wx.chooseMessageFile || !wx.getFileSystemManager) throw new Error('FILE_API_UNAVAILABLE');
+      const selected = await call((options) => wx.chooseMessageFile(options), { count: 10, type: 'file' });
+      const files = selected.tempFiles || [];
+      const texts = (this._annualImportTexts || []).slice();
+      for (const file of files) {
+        if (!file.path || file.size > backup.MAX_BYTES) throw new Error('BACKUP_TOO_LARGE');
+        const text = wx.getFileSystemManager().readFileSync(file.path, 'utf8');
+        if (!texts.includes(text)) texts.push(text);
+      }
+      this._annualImportTexts = texts;
+      this.setData({ annualImportCount: texts.length });
+      let info;
+      try { info = backup.inspectAnnualBackup(texts); }
+      catch (error) {
+        if (error.message === 'ANNUAL_BACKUP_INCOMPLETE') {
+          wx.showToast({ title: '尚缺索引或年度文件，请继续选择', icon: 'none' }); return;
+        }
+        throw error;
+      }
+      const answer = await call((options) => wx.showModal(options), {
+        title: '确认分年备份恢复？',
+        content: '孩子：' + info.children.join('、') + '\n打卡 ' + info.completionCount + ' 条，抽奖 ' + info.drawCount
+          + ' 条。全部文件对账通过后整库替换，先保留原数据。',
+        confirmText: '确认恢复', confirmColor: '#b45309'
+      });
+      if (!answer.confirm) return;
+      backup.restoreAnnualBackup(texts);
+      this.onResetAnnualImport();
+      wx.showToast({ title: '恢复成功', icon: 'success' });
+      setTimeout(() => wx.navigateBack(), 350);
+    } catch (error) { this.showError(error); }
+    finally { this.setData({ busy: false }); }
   },
 
   async onImport() {
@@ -89,7 +146,11 @@ Page({
       LOCAL_ACTIVE_FILE_MISSING: '活动文件缺失，请选择有效备份恢复',
       LOCAL_STORAGE_FULL: '可用空间不足，原已提交数据保留，请释放空间或备份后重试',
       RECOVERY_SLOTS_EXHAUSTED: '异常恢复槽位已用完，请保留数据并导出备份后处理',
-      BACKUP_TOO_LARGE: '备份超过当前版本支持的 32 MB，请勿删除原始数据',
+      BACKUP_TOO_LARGE: '单个备份超过 32 MB，请使用分年备份；请勿删除原始数据',
+      ANNUAL_BACKUP_MIXED_BATCH: '不能混用不同备份批次，请清空选择并重新选取',
+      INVALID_ANNUAL_BACKUP: '年度文件、索引或校验不匹配，未恢复任何数据',
+      ANNUAL_BACKUP_INCOMPLETE: '需要同一批次索引和全部年度文件',
+      LOCAL_ACTIVE_PARTITION_INVALID: '年度历史文件损坏，请从有效备份恢复',
       UNSUPPORTED_DATA_VERSION: '备份数据版本不受支持',
       UNSUPPORTED_BACKUP_VERSION: '备份格式版本不受支持，请升级小程序',
       NO_PRE_RESTORE_BACKUP: '尚无恢复前副本',
@@ -101,4 +162,4 @@ Page({
       showCancel: false
     });
   }
-});
+}));

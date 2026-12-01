@@ -1,4 +1,6 @@
-<view class="page">
+<import src="../../templates/parent-lock.wxml" />
+<template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
+<view wx:else class="page">
   <view class="card settings-card">
     <view class="section-title">家庭积分模式</view>
     <view class="setting-label">当前：{{pointMode === 'daily' ? '每日积分' : '累计积分'}}</view>

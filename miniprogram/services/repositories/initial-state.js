@@ -36,7 +36,7 @@ function createInitialState() {
       {
         childId: 'child-1',
         nickname: '大宝',
-        avatarId: 'bear',
+        avatarId: 'sheep',
         checkInMode: 'parent_only',
         pointBalance: 0,
         dailyPointDate: '',
@@ -47,7 +47,7 @@ function createInitialState() {
       {
         childId: 'child-2',
         nickname: '二宝',
-        avatarId: 'rabbit',
+        avatarId: 'tiger',
         checkInMode: 'parent_only',
         pointBalance: 0,
         dailyPointDate: '',

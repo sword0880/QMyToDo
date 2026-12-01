@@ -1,0 +1,29 @@
+<import src="../../templates/parent-lock.wxml" />
+<template wx:if="{{!parentOpen && !recovering}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
+<view wx:else class="page">
+  <view wx:if="{{recoveryCode}}" class="card parent-pin-card">
+    <view class="section-title">请保存新的恢复码</view>
+    <view class="pin-note">忘记 PIN 时可以用它重新设置。离开页面前请妥善保存。</view>
+    <view class="recovery-code"><text user-select="{{true}}">{{recoveryCode}}</text></view>
+    <button class="primary-button" bindtap="onCopyRecovery">复制恢复码</button>
+    <button class="parent-pin-link" size="mini" bindtap="onFinishRecovery">已保存</button>
+  </view>
+  <view wx:else class="card parent-pin-card">
+    <view class="section-title">{{recovering ? '重设家长 PIN' : enabled ? '家长 PIN 已启用' : '启用家长 PIN'}}</view>
+    <view wx:if="{{!recovering}}" class="pin-note">开启后，孩子档案、事项、积分与奖品、记录与纠错、数据备份与恢复需要验证。日常打卡和抽奖照常使用。</view>
+    <form bindsubmit="onSave">
+      <input wx:if="{{recovering}}" class="parent-pin-field" name="recoveryCode" maxlength="24" placeholder="输入恢复码" />
+      <input wx:elif="{{enabled}}" class="parent-pin-field" name="currentPin" type="number" password="{{true}}" maxlength="6" placeholder="输入当前 PIN" />
+      <input class="parent-pin-field" name="newPin" type="number" password="{{true}}" maxlength="6" placeholder="设置 6 位数字 PIN" />
+      <input class="parent-pin-field" name="confirmPin" type="number" password="{{true}}" maxlength="6" placeholder="再次输入新 PIN" />
+      <view wx:if="{{error}}" class="parent-pin-error" aria-role="alert">{{error}}</view>
+      <button class="primary-button" form-type="submit" loading="{{saving}}" disabled="{{saving}}">{{recovering ? '重设 PIN' : enabled ? '更改 PIN' : '启用 PIN'}}</button>
+    </form>
+    <button wx:if="{{recovering}}" class="parent-pin-link" size="mini" bindtap="onCancelRecovery" disabled="{{saving}}">返回 PIN 验证</button>
+    <form wx:elif="{{enabled}}" class="disable-form" bindsubmit="onDisable">
+      <view class="section-title">关闭家长 PIN</view>
+      <input class="parent-pin-field" name="currentPin" type="number" password="{{true}}" maxlength="6" placeholder="输入当前 PIN" />
+      <button class="parent-pin-link" form-type="submit" disabled="{{saving}}">关闭 PIN</button>
+    </form>
+  </view>
+</view>

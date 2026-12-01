@@ -1,11 +1,16 @@
-<view class="page">
+<import src="../../templates/parent-lock.wxml" />
+<template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
+<view wx:else class="page">
   <view class="card">
     <view class="section-title">💾 本地数据备份</view>
     <view class="description">{{healthLabel}}</view>
     <button class="secondary-button" disabled="{{busy}}" bindtap="onShowCandidates">查看本地恢复候选（高级）</button>
-    <view wx:if="{{health.warning}}" class="description">已接近本版本 32 MB 备份上限，请及时导出并规划历史归档。</view>
+    <view wx:if="{{health.warning}}" class="description">历史较多，推荐使用分年备份，单个文件上限 32 MB。</view>
     <view class="description">第一阶段不使用云服务，所有孩子档案、任务、积分、奖品和抽奖记录均保存在当前手机。换机、清理微信数据或卸载前请导出备份文件，并妥善保存。</view>
-    <button class="primary-button" bindtap="onExport" disabled="{{busy}}" loading="{{busy}}">导出 JSON 备份</button>
+    <button class="primary-button" bindtap="onExport" disabled="{{busy}}" loading="{{busy}}">导出 JSON 备份（单文件）</button>
+    <button class="secondary-button" bindtap="onPrepareAnnual" disabled="{{busy}}">准备分年 JSON 备份</button>
+    <view wx:if="{{annualFiles.length}}" class="description">请保存同一批次的索引文件和全部年度文件。单独年度文件不能整库恢复。</view>
+    <view wx:for="{{annualFiles}}" wx:key="id"><view class="description">{{item.id === 'index' ? '家庭索引' : item.id + ' 年历史'}} · {{item.size}}</view><button class="secondary-button" disabled="{{busy}}" data-id="{{item.id}}" bindtap="onShareAnnual">分享此文件</button></view>
     <view class="description">备份文件包含家庭信息，请只发送到自己可信的会话或保存位置，不要公开分享。文件不是加密文件。</view>
   </view>
   <view wx:if="{{health.status === 'unavailable' || showCandidates}}" class="card">
@@ -14,14 +19,19 @@
     <view wx:for="{{candidates}}" wx:key="slot">
       <view class="description">槽位 {{item.slot}} · {{item.valid ? '校验通过' : '损坏或版本异常'}} <text wx:if="{{item.valid}}">· 版本 {{item.revision}} · 打卡 {{item.completionCount}} · 抽奖 {{item.drawCount}} · {{item.children}}</text></view>
       <button wx:if="{{item.valid}}" class="secondary-button" disabled="{{busy}}" data-slot="{{item.slot}}" bindtap="onExportCandidate">导出此候选</button>
+      <button wx:if="{{item.valid}}" class="secondary-button" disabled="{{busy}}" data-slot="{{item.slot}}" bindtap="onPrepareAnnualCandidate">分年导出候选</button>
     </view>
     <view class="description">导出候选到可信会话后，可通过下方「从备份文件恢复」明确选择恢复。</view>
   </view>
   <view class="card">
     <view class="section-title">恢复数据</view>
     <view class="description">从微信聊天中选择已保存的备份文件，验证通过并确认后，替换本机全部数据。不会自动合并两个家庭的数据。</view>
-    <button class="restore-button" bindtap="onImport" disabled="{{busy}}">从备份文件恢复</button>
+    <button class="restore-button" bindtap="onImport" disabled="{{busy}}">从单个备份文件恢复</button>
+    <button class="restore-button" bindtap="onImportAnnual" disabled="{{busy}}">选择分年备份文件</button>
+    <view class="description">已选 {{annualImportCount}} 个文件，可分批选择，完整校验后才恢复。</view>
+    <button wx:if="{{annualImportCount}}" class="secondary-button" disabled="{{busy}}" bindtap="onResetAnnualImport">清空已选文件</button>
     <button class="secondary-button" bindtap="onExportPrevious" disabled="{{busy}}">导出上次恢复前副本</button>
+    <button class="secondary-button" bindtap="onPrepareAnnualPrevious" disabled="{{busy}}">分年导出恢复前副本</button>
     <view class="description">恢复前副本留在本机，不替代独立备份；如存储空间不足，恢复会被拒绝，请先导出当前数据。</view>
   </view>
 </view>

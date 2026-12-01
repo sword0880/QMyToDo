@@ -1,7 +1,8 @@
 const api = require('../../services/api');
+const { parentPage } = require('../../services/parent-page');
 const config = require('../../config/index');
 
-Page({
+Page(parentPage({
   data: {
     loading: true,
     saving: false,
@@ -104,4 +105,4 @@ Page({
     };
     return messages[code] || '保存失败，请稍后重试';
   }
-});
+}));
