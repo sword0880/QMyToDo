@@ -92,3 +92,11 @@ test('refuses to overwrite data created by a newer schema version', async () => 
   const repository = createLocalRepository(storage);
   await assert.rejects(repository.load(), /UNSUPPORTED_DATA_VERSION/);
 });
+
+
+test('refuses backup metadata from a newer schema version', async () => {
+  const repository = createLocalRepository(createMemoryStorage());
+  const backup = JSON.parse(await repository.exportBackup());
+  backup.schemaVersion = SCHEMA_VERSION + 1;
+  await assert.rejects(repository.importBackup(backup), /UNSUPPORTED_DATA_VERSION/);
+});

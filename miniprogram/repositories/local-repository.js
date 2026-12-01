@@ -197,6 +197,9 @@ function createLocalRepository(storage, options) {
     if (!backup || backup.format !== BACKUP_FORMAT || backup.backupVersion !== BACKUP_VERSION || !backup.data) {
       throw new Error('INVALID_BACKUP');
     }
+    if (Number(backup.schemaVersion || 0) > SCHEMA_VERSION || Number(backup.data.schemaVersion || 0) > SCHEMA_VERSION) {
+      throw new Error('UNSUPPORTED_DATA_VERSION');
+    }
     const imported = normalizeState(backup.data, currentTime());
     imported.updatedAt = currentTime();
     store.set(STORAGE_KEY, imported);
