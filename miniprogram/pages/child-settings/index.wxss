@@ -2,8 +2,8 @@
 .settings-title { color: #3F6380; font-size: 38rpx; font-weight: 800; }
 .settings-subtitle { color: #8299AC; font-size: 24rpx; margin-top: 10rpx; }
 .nickname-input { height: 82rpx; line-height: 82rpx; background: #F7FAFD; border: 2rpx solid #EDF2F6; border-radius: 18rpx; padding: 0 22rpx; margin-top: 20rpx; color: #40586D; }
-.avatar-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16rpx; margin-top: 22rpx; }
-.avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 142rpx; border: 3rpx solid #EEF2F7; border-radius: 22rpx; background: #F9FBFE; }
+.avatar-grid { display: flex; flex-wrap: wrap; margin-top: 12rpx; }
+.avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; width: calc(25% - 12rpx); min-height: 142rpx; margin: 10rpx 6rpx; box-sizing: border-box; border: 3rpx solid #EEF2F7; border-radius: 22rpx; background: #F9FBFE; }
 .avatar-selected { border-color: #83CBA7; background: #F0FAF4; }
 .avatar-emoji { font-size: 54rpx; }
 .avatar-label { color: #71869A; font-size: 21rpx; margin-top: 8rpx; }
