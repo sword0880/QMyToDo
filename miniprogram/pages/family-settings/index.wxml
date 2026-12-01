@@ -1,0 +1,43 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="card loading">正在读取家庭设置…</view>
+  <block wx:else>
+    <view class="settings-hero">
+      <view class="settings-title">家庭设置</view>
+      <view class="settings-subtitle">规则保存在当前手机，随时可以导出备份。</view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">积分规则</view>
+      <block wx:for="{{pointModes}}" wx:key="value">
+        <view class="choice-option {{pointMode === item.value ? 'choice-selected' : ''}}" data-value="{{item.value}}" bindtap="onSelectPointMode">
+          <view class="choice-radio">{{pointMode === item.value ? '●' : '○'}}</view>
+          <view class="choice-copy">
+            <view class="choice-title">{{item.title}}</view>
+            <view class="choice-description">{{item.description}}</view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <view class="card">
+      <view class="section-title">抽奖展示形式</view>
+      <view class="section-note">这里只保存偏好设置；完整抽奖和奖品管理将在业务规则确认后接入。</view>
+      <block wx:for="{{drawStyles}}" wx:key="value">
+        <view class="choice-option {{drawStyle === item.value ? 'choice-selected' : ''}}" data-value="{{item.value}}" bindtap="onSelectDrawStyle">
+          <view class="choice-radio">{{drawStyle === item.value ? '●' : '○'}}</view>
+          <view class="choice-copy">
+            <view class="choice-title">{{item.title}}</view>
+            <view class="choice-description">{{item.description}}</view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <view class="card">
+      <view class="section-title">本地数据备份</view>
+      <view class="section-note">数据只保存在这部手机。更换手机、卸载小程序或清理数据前，请先导出备份。</view>
+      <button class="backup-button" bindtap="onExportBackup" loading="{{backupBusy}}" disabled="{{backupBusy}}">导出 JSON 备份</button>
+      <button class="restore-button" bindtap="onImportBackup" disabled="{{backupBusy}}">从微信聊天文件恢复</button>
+    </view>
+  </block>
+</view>

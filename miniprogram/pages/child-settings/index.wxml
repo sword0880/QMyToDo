@@ -35,22 +35,15 @@
     </view>
 
     <view class="card">
-      <view class="section-title">谁来为孩子打卡？</view>
-      <view class="section-note">每个孩子可以单独设置。家长始终保留管理和纠错权限。</view>
-      <block wx:for="{{modeOptions}}" wx:key="value">
-        <view
-          class="mode-option {{selectedMode === item.value ? 'mode-selected' : ''}} {{item.disabled ? 'mode-disabled' : ''}}"
-          data-mode="{{item.value}}"
-          bindtap="onSelectMode"
-        >
-          <view class="mode-radio">{{selectedMode === item.value ? '●' : '○'}}</view>
-          <view class="mode-copy">
-            <view class="mode-title">{{item.title}}</view>
-            <view class="mode-description">{{item.description}}</view>
-          </view>
-          <view wx:if="{{item.disabled}}" class="coming-soon">后续开放</view>
+      <view class="section-title">打卡方式</view>
+      <view class="section-note">第一版由家长在这部手机上为孩子打卡。孩子以后使用自己的手机时，再扩展身份授权和数据同步功能。</view>
+      <view class="mode-option mode-selected">
+        <view class="mode-radio">●</view>
+        <view class="mode-copy">
+          <view class="mode-title">家长代打卡</view>
+          <view class="mode-description">孩子完成任务后，由家长直接勾选并获得积分。</view>
         </view>
-      </block>
+      </view>
     </view>
 
     <button class="save-button" bindtap="onSave" loading="{{saving}}" disabled="{{saving}}">

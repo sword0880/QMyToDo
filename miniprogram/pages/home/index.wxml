@@ -4,18 +4,17 @@
       <view class="hello">今天也要加油呀！</view>
       <view class="subtitle">每完成一件小事，就离惊喜更近一步 ✨</view>
     </view>
-    <view class="hero-mascot">🌈</view>
+    <view class="hero-actions">
+      <view class="hero-mascot">🌈</view>
+      <view class="hero-settings" bindtap="onOpenFamilySettings">设置</view>
+    </view>
   </view>
 
   <view class="child-switch card">
     <view class="section-title">今天要为谁打卡？</view>
     <view class="child-list">
       <block wx:for="{{children}}" wx:key="childId">
-        <view
-          class="child-chip {{activeChildId === item.childId ? 'active' : ''}}"
-          data-child-id="{{item.childId}}"
-          bindtap="onSwitchChild"
-        >
+        <view class="child-chip {{activeChildId === item.childId ? 'active' : ''}}" data-child-id="{{item.childId}}" bindtap="onSwitchChild">
           <view class="child-avatar">{{item.avatarEmoji}}</view>
           <view class="child-name">{{item.nickname}}</view>
           <view wx:if="{{activeChildId === item.childId}}" class="selected-mark">当前</view>
@@ -27,7 +26,6 @@
   <view wx:if="{{loading}}" class="card loading-card">
     <view class="loading-text">正在准备今天的任务…</view>
   </view>
-
   <view wx:elif="{{errorMessage}}" class="card error-card">
     <view class="error-text">{{errorMessage}}</view>
     <button class="retry-button" bindtap="loadHome">重新加载</button>
@@ -50,19 +48,15 @@
         <view class="section-title">今日完成进度</view>
         <view class="progress-count">{{completedCount}}/{{taskCount}}</view>
       </view>
-      <view class="progress-track">
-        <view class="progress-fill" style="width: {{taskProgress}}%;"></view>
-      </view>
+      <view class="progress-track"><view class="progress-fill" style="width: {{taskProgress}}%;"></view></view>
       <view class="point-row">
         <view class="point-label">⭐ {{pointModeLabel}}</view>
         <view class="point-value">{{points.points}} <text class="point-unit">分</text></view>
       </view>
-      <view class="point-track">
-        <view class="point-fill" style="width: {{points.progress}}%;"></view>
-      </view>
+      <view class="point-track"><view class="point-fill" style="width: {{points.progress}}%;"></view></view>
       <view class="point-hint">
         <text wx:if="{{points.canDraw}}">太棒啦！已经达到抽奖积分门槛！</text>
-        <text wx:else>再获得 {{points.remaining}} 分，就能达到抽奖门槛啦</text>
+        <text wx:else>再获得 {{points.remaining}} 分，就能达到抽奖积分门槛啦</text>
       </view>
     </view>
 
@@ -78,16 +72,10 @@
             <view class="task-title">{{item.title}}</view>
             <view class="task-subtitle">{{item.completed ? '今天已经完成啦' : '完成后点右边打卡'}}</view>
           </view>
-          <button
-            class="check-button {{item.completed ? 'checked' : ''}}"
-            data-task-id="{{item.taskId}}"
-            bindtap="onCheckTask"
-            disabled="{{item.completed || savingTaskId === item.taskId}}"
-          >{{item.completed ? '✓ 已完成' : savingTaskId === item.taskId ? '保存中' : '+1 打卡'}}</button>
+          <button class="check-button {{item.completed ? 'checked' : ''}}" data-task-id="{{item.taskId}}" bindtap="onCheckTask" disabled="{{item.completed || savingTaskId === item.taskId}}">{{item.completed ? '✓ 已完成' : savingTaskId === item.taskId ? '保存中' : '+1 打卡'}}</button>
         </view>
       </block>
     </view>
-
     <view class="footer-note">每个孩子的任务和积分独立记录 💛</view>
   </block>
 </view>

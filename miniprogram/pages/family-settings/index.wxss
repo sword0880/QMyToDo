@@ -1,0 +1,14 @@
+.settings-hero { padding: 16rpx 8rpx 28rpx; }
+.settings-title { color: #3F6380; font-size: 38rpx; font-weight: 800; }
+.settings-subtitle { color: #8299AC; font-size: 24rpx; margin-top: 10rpx; }
+.choice-option { display: flex; align-items: flex-start; gap: 16rpx; border: 2rpx solid #EDF2F6; background: #FAFCFE; border-radius: 20rpx; padding: 20rpx; margin-top: 16rpx; }
+.choice-selected { border-color: #83CBA7; background: #F0FAF4; }
+.choice-radio { color: #6DAF8D; font-size: 30rpx; line-height: 1.2; }
+.choice-copy { flex: 1; }
+.choice-title { color: #4A6176; font-weight: 700; font-size: 26rpx; }
+.choice-description { color: #8B9BAA; font-size: 21rpx; line-height: 1.5; margin-top: 8rpx; }
+.section-note { color: #91A1B0; font-size: 22rpx; margin-top: 10rpx; line-height: 1.6; }
+.backup-button, .restore-button { margin-top: 20rpx; height: 82rpx; line-height: 82rpx; border-radius: 18rpx; font-size: 25rpx; }
+.backup-button { color: #FFFFFF; background: #7CC6A2; }
+.restore-button { color: #5F819B; background: #EAF3FA; }
+.loading { text-align: center; color: #8299AC; padding: 50rpx; }

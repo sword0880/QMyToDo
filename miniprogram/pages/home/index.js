@@ -15,13 +15,7 @@ Page({
     child: null,
     childAvatar: '🐻',
     tasks: [],
-    points: {
-      points: 0,
-      threshold: 10,
-      remaining: 10,
-      progress: 0,
-      canDraw: false
-    },
+    points: { points: 0, threshold: 10, remaining: 10, progress: 0, canDraw: false },
     pointModeLabel: '累计积分',
     checkInModeLabel: '家长代打卡',
     errorMessage: ''
@@ -32,9 +26,7 @@ Page({
   },
 
   onShow() {
-    if (this.data.activeChildId) {
-      this.loadHome();
-    }
+    if (this.data.activeChildId) this.loadHome();
   },
 
   async loadHome() {
@@ -47,7 +39,6 @@ Page({
       const savedChildId = wx.getStorageSync('qmytodo.activeChildId');
       const activeChild = (bootstrap.children || []).find((item) => item.childId === savedChildId)
         || (bootstrap.children || [])[0];
-
       if (!activeChild) throw new Error('家庭中还没有孩子档案');
 
       this.setData({
@@ -58,46 +49,33 @@ Page({
       wx.setStorageSync('qmytodo.activeChildId', activeChild.childId);
       await this.loadDashboard(activeChild.childId);
     } catch (error) {
-      this.setData({
-        loading: false,
-        errorMessage: this.messageForError(error)
-      });
+      this.setData({ loading: false, errorMessage: this.messageForError(error) });
     }
   },
 
   async loadDashboard(childId) {
     try {
       const dashboard = await api.getDashboard(childId);
-      const settings = dashboard.familySettings || {};
       const child = dashboard.child;
-      const modeLabel = settings.pointMode === 'daily' ? '今日积分' : '累计积分';
-      const checkInModeLabel = {
-        parent_only: '家长代打卡',
-        child_only: '孩子自主打卡',
-        both: '双方均可打卡'
-      }[child.checkInMode] || '家长代打卡';
-
+      const tasks = dashboard.tasks || [];
+      const completedCount = tasks.filter((item) => item.completed).length;
       this.setData({
         loading: false,
         activeChildId: childId,
         child,
         childAvatar: avatarFor(child.avatarId),
-        tasks: dashboard.tasks || [],
-        completedCount: (dashboard.tasks || []).filter((item) => item.completed).length,
-        taskCount: (dashboard.tasks || []).length,
-        taskProgress: (dashboard.tasks || []).length ? Math.round(((dashboard.tasks || []).filter((item) => item.completed).length / (dashboard.tasks || []).length) * 100) : 0,
+        tasks,
+        completedCount,
+        taskCount: tasks.length,
+        taskProgress: tasks.length ? Math.round((completedCount / tasks.length) * 100) : 0,
         points: dashboard.points,
-        pointModeLabel: modeLabel,
-        checkInModeLabel,
+        pointModeLabel: dashboard.familySettings.pointMode === 'daily' ? '今日积分' : '累计积分',
+        checkInModeLabel: '家长代打卡',
         errorMessage: ''
       });
-      const app = getApp();
-      app.globalData.activeChildId = childId;
+      getApp().globalData.activeChildId = childId;
     } catch (error) {
-      this.setData({
-        loading: false,
-        errorMessage: this.messageForError(error)
-      });
+      this.setData({ loading: false, errorMessage: this.messageForError(error) });
     }
   },
 
@@ -112,20 +90,11 @@ Page({
   async onCheckTask(event) {
     const taskId = event.currentTarget.dataset.taskId;
     if (!taskId || this.data.savingTaskId) return;
-
     this.setData({ savingTaskId: taskId });
     try {
       const requestId = 'req-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
-      const result = await api.checkInTask({
-        childId: this.data.activeChildId,
-        taskId,
-        requestId
-      });
-
-      wx.showToast({
-        title: result.alreadyCompleted ? '这项已经完成啦' : '太棒啦！+1 分',
-        icon: 'none'
-      });
+      const result = await api.checkInTask({ childId: this.data.activeChildId, taskId, requestId });
+      wx.showToast({ title: result.alreadyCompleted ? '这项已经完成啦' : '太棒啦！+1 分', icon: 'none' });
       await this.loadDashboard(this.data.activeChildId);
     } catch (error) {
       wx.showToast({ title: this.messageForError(error), icon: 'none' });
@@ -136,18 +105,17 @@ Page({
 
   onOpenChildSettings() {
     if (!this.data.activeChildId) return;
-    wx.navigateTo({
-      url: '/pages/child-settings/index?childId=' + this.data.activeChildId
-    });
+    wx.navigateTo({ url: '/pages/child-settings/index?childId=' + this.data.activeChildId });
+  },
+
+  onOpenFamilySettings() {
+    wx.navigateTo({ url: '/pages/family-settings/index' });
   },
 
   onPullDownRefresh() {
     const childId = this.data.activeChildId;
-    if (childId) {
-      this.loadDashboard(childId).finally(() => wx.stopPullDownRefresh());
-    } else {
-      this.loadHome().finally(() => wx.stopPullDownRefresh());
-    }
+    const task = childId ? this.loadDashboard(childId) : this.loadHome();
+    task.finally(() => wx.stopPullDownRefresh());
   },
 
   messageForError(error) {
@@ -155,15 +123,11 @@ Page({
     const messages = {
       CHILD_NOT_FOUND: '没有找到这个孩子档案',
       TASK_NOT_FOUND: '任务不存在或已停用',
-      CHILD_BINDING_REQUIRED: '孩子自主打卡需要先完成家长授权绑定',
-      CHILD_ACCESS_DENIED: '当前微信身份没有这个孩子的访问权限',
-      CHECK_IN_FORBIDDEN: '当前打卡模式不允许此身份操作',
-      TASK_NOT_AVAILABLE: '任务不存在或已停用',
+      CHECK_IN_FORBIDDEN: '当前打卡方式不允许此操作',
       TASK_NOT_ASSIGNED_TO_CHILD: '这项任务不属于当前孩子',
-      CHECK_IN_FORBIDDEN: '当前打卡模式不允许此身份操作',
-      CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式',
       INVALID_NICKNAME: '昵称请填写 1 到 12 个字符',
-      INVALID_AVATAR: '请选择有效头像'
+      INVALID_AVATAR: '请选择有效头像',
+      UNSUPPORTED_DATA_VERSION: '本机数据版本较新，请先更新小程序'
     };
     return messages[code] || '暂时无法加载，请稍后重试';
   }
