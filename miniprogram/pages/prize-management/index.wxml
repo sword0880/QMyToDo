@@ -1,0 +1,81 @@
+<view class="page">
+  <view class="card settings-card">
+    <view class="section-title">抽奖规则与形式</view>
+    <view class="setting-label">抽奖形式</view>
+    <view class="style-options">
+      <view class="style-option {{drawStyle === 'chest' ? 'selected' : ''}}" data-style="chest" bindtap="onSelectStyle">
+        <text class="style-icon">🎁</text>
+        <text>神秘宝箱</text>
+      </view>
+      <view class="style-option {{drawStyle === 'wheel' ? 'selected' : ''}}" data-style="wheel" bindtap="onSelectStyle">
+        <text class="style-icon">🎡</text>
+        <text>幸运大转盘</text>
+      </view>
+    </view>
+    <view class="setting-row">
+      <view class="setting-label">累计模式每次消耗积分</view>
+      <input class="setting-input" type="number" value="{{cumulativeDrawCost}}" data-field="cumulativeDrawCost" bindinput="onSettingInput"/>
+    </view>
+    <view class="setting-row">
+      <view class="setting-label">每日模式每次消耗积分</view>
+      <input class="setting-input" type="number" value="{{dailyDrawCost}}" data-field="dailyDrawCost" bindinput="onSettingInput"/>
+    </view>
+    <view class="setting-row">
+      <view class="setting-label">每日模式最多抽奖次数</view>
+      <input class="setting-input" type="number" value="{{dailyDrawLimit}}" data-field="dailyDrawLimit" bindinput="onSettingInput"/>
+    </view>
+    <button class="save-settings" bindtap="onSaveSettings" loading="{{saving}}">保存抽奖设置</button>
+  </view>
+
+  <view class="card form-card">
+    <view class="section-title">{{editingPrizeId ? '编辑奖品' : '添加奖品'}}</view>
+    <view class="field-label">奖品名称</view>
+    <input class="field-input" value="{{name}}" data-field="name" bindinput="onFieldInput" placeholder="例如：周末甜品一份"/>
+    <view class="field-label">图标（Emoji）</view>
+    <input class="field-input icon-input" value="{{icon}}" data-field="icon" bindinput="onFieldInput" placeholder="🎁"/>
+    <view class="field-label">奖品说明（选填）</view>
+    <input class="field-input" value="{{description}}" data-field="description" bindinput="onFieldInput" placeholder="简单说明奖品内容"/>
+    <view class="form-grid">
+      <view class="form-grid-item">
+        <view class="field-label">中奖权重</view>
+        <input class="field-input" type="number" value="{{weight}}" data-field="weight" bindinput="onFieldInput"/>
+      </view>
+      <view class="form-grid-item">
+        <view class="field-label">库存数量</view>
+        <input class="field-input" type="number" value="{{stock}}" data-field="stock" bindinput="onFieldInput" disabled="{{unlimitedStock}}"/>
+      </view>
+    </view>
+    <view class="switch-row">
+      <text>不限库存（-1）</text>
+      <switch checked="{{unlimitedStock}}" bindchange="onToggleUnlimited" color="#82CBA6"/>
+    </view>
+    <view class="switch-row">
+      <text>加入抽奖奖池</text>
+      <switch checked="{{enabled}}" bindchange="onEnabledChange" color="#82CBA6"/>
+    </view>
+    <view class="form-actions">
+      <button class="save-prize" bindtap="onSavePrize" loading="{{saving}}">{{editingPrizeId ? '保存修改' : '添加奖品'}}</button>
+      <button class="reset-prize" bindtap="onResetForm">清空</button>
+    </view>
+  </view>
+
+  <view class="card list-card">
+    <view class="section-title">奖品列表（{{prizes.length}}）</view>
+    <view wx:if="{{loading}}" class="empty-state">正在读取奖品…</view>
+    <view wx:elif="{{errorMessage}}" class="empty-state">{{errorMessage}}</view>
+    <view wx:elif="{{prizes.length === 0}}" class="empty-state">还没有奖品，先添加一项吧</view>
+    <view wx:for="{{prizes}}" wx:key="prizeId" class="prize-item">
+      <view class="prize-icon">{{item.icon}}</view>
+      <view class="prize-detail">
+        <view class="prize-name">{{item.name}}</view>
+        <view class="prize-meta">权重 {{item.weight}} · {{item.stock === -1 ? '不限库存' : '库存 ' + item.stock}}</view>
+        <view class="prize-status">{{item.enabled ? '参与抽奖' : '已停用'}}</view>
+      </view>
+      <view class="prize-actions">
+        <text class="action-link" data-prize-id="{{item.prizeId}}" bindtap="onEditPrize">编辑</text>
+        <text class="action-link" data-prize-id="{{item.prizeId}}" bindtap="onTogglePrize">{{item.enabled ? '停用' : '启用'}}</text>
+        <text class="action-link danger" data-prize-id="{{item.prizeId}}" bindtap="onDeletePrize">删除</text>
+      </view>
+    </view>
+  </view>
+</view>

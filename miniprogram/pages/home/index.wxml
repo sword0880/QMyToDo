@@ -66,6 +66,15 @@
       </view>
     </view>
 
+    <view class="reward-entry" bindtap="onOpenRewards">
+      <view class="reward-entry-icon">🎁</view>
+      <view class="reward-entry-copy">
+        <view class="reward-entry-title">惊喜抽奖</view>
+        <view class="reward-entry-subtitle">神秘宝箱 · 幸运大转盘</view>
+      </view>
+      <view class="reward-entry-arrow">去看看 ›</view>
+    </view>
+
     <view class="task-section">
       <view class="task-heading">
         <view class="section-title">今日任务清单</view>

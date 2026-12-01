@@ -69,7 +69,11 @@ exports.main = async (event) => {
     const points = familySettings.pointMode === 'daily'
       ? dailyPoints
       : child.pointBalance || 0;
-    const threshold = familySettings.pointMode === 'daily' ? 7 : 10;
+    const configuredCost = familySettings.pointMode === 'daily'
+      ? Number(familySettings.dailyDrawCost)
+      : Number(familySettings.cumulativeDrawCost);
+    const defaultThreshold = familySettings.pointMode === 'daily' ? 7 : 10;
+    const threshold = Number.isInteger(configuredCost) && configuredCost > 0 ? configuredCost : defaultThreshold;
 
     return {
       child,

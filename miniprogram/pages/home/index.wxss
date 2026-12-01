@@ -55,6 +55,13 @@
 .point-fill { background: linear-gradient(90deg, #F4C96D, #F6DFA1); }
 .point-hint { text-align: center; color: #A07A40; font-size: 22rpx; margin-top: 16rpx; }
 
+.reward-entry { display: flex; align-items: center; background: linear-gradient(110deg, #FFF4D9, #FCE8D8); border-radius: 24rpx; padding: 22rpx; margin: 20rpx 0 10rpx; }
+.reward-entry-icon { font-size: 48rpx; margin-right: 18rpx; }
+.reward-entry-copy { flex: 1; }
+.reward-entry-title { color: #9C733A; font-size: 27rpx; font-weight: 800; }
+.reward-entry-subtitle { color: #B39972; font-size: 20rpx; margin-top: 5rpx; }
+.reward-entry-arrow { color: #B27E39; font-size: 22rpx; }
+
 .task-section { margin-top: 10rpx; }
 .task-heading { margin: 24rpx 4rpx 18rpx; }
 .task-tip { color: #9BAAB8; font-size: 22rpx; }
