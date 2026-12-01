@@ -1,0 +1,60 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="card loading">正在读取孩子档案…</view>
+  <block wx:elif="{{child}}">
+    <view class="settings-hero">
+      <view class="settings-title">专属成长档案</view>
+      <view class="settings-subtitle">为 {{child.nickname}} 选择喜欢的样子吧！</view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">孩子昵称</view>
+      <input
+        class="nickname-input"
+        value="{{nickname}}"
+        maxlength="12"
+        placeholder="请输入孩子昵称"
+        bindinput="onNicknameInput"
+      />
+    </view>
+
+    <view class="card">
+      <view class="section-title">更换 Q 版头像</view>
+      <view class="avatar-grid">
+        <block wx:for="{{avatarOptions}}" wx:key="id">
+          <view
+            class="avatar-option {{selectedAvatarId === item.id ? 'avatar-selected' : ''}}"
+            data-avatar-id="{{item.id}}"
+            bindtap="onSelectAvatar"
+          >
+            <view class="avatar-emoji">{{item.emoji}}</view>
+            <view class="avatar-label">{{item.label}}</view>
+            <view wx:if="{{selectedAvatarId === item.id}}" class="avatar-check">✓</view>
+          </view>
+        </block>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">谁来为孩子打卡？</view>
+      <view class="section-note">每个孩子可以单独设置。家长始终保留管理和纠错权限。</view>
+      <block wx:for="{{modeOptions}}" wx:key="value">
+        <view
+          class="mode-option {{selectedMode === item.value ? 'mode-selected' : ''}} {{item.disabled ? 'mode-disabled' : ''}}"
+          data-mode="{{item.value}}"
+          bindtap="onSelectMode"
+        >
+          <view class="mode-radio">{{selectedMode === item.value ? '●' : '○'}}</view>
+          <view class="mode-copy">
+            <view class="mode-title">{{item.title}}</view>
+            <view class="mode-description">{{item.description}}</view>
+          </view>
+          <view wx:if="{{item.disabled}}" class="coming-soon">后续开放</view>
+        </view>
+      </block>
+    </view>
+
+    <button class="save-button" bindtap="onSave" loading="{{saving}}" disabled="{{saving}}">
+      保存孩子设置
+    </button>
+  </block>
+</view>

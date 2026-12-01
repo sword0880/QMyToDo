@@ -1,0 +1,73 @@
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 8rpx 28rpx;
+}
+
+.hero-copy { flex: 1; }
+.hello { color: #3F6380; font-size: 38rpx; font-weight: 800; }
+.subtitle { color: #8299AC; font-size: 23rpx; margin-top: 10rpx; }
+.hero-mascot { font-size: 66rpx; }
+
+.child-switch { padding-bottom: 22rpx; }
+.child-list { display: flex; gap: 18rpx; margin-top: 20rpx; }
+.child-chip {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+  padding: 16rpx;
+  border: 3rpx solid #EEF3F8;
+  border-radius: 22rpx;
+  background: #F9FBFE;
+}
+.child-chip.active { border-color: #8BCDB0; background: #F0FBF5; }
+.child-avatar { font-size: 42rpx; }
+.child-name { color: #4A6176; font-weight: 700; font-size: 25rpx; }
+.selected-mark { position: absolute; top: -12rpx; right: 10rpx; background: #83C7A5; color: #FFFFFF; border-radius: 20rpx; padding: 3rpx 12rpx; font-size: 18rpx; }
+
+.profile-card {
+  margin-bottom: 22rpx;
+  border-radius: 28rpx;
+  padding: 24rpx;
+  background: linear-gradient(120deg, #DFF3FF, #E9F8F0);
+}
+.profile-main { display: flex; align-items: center; }
+.profile-avatar { width: 92rpx; height: 92rpx; line-height: 92rpx; text-align: center; font-size: 58rpx; border-radius: 50%; background: #FFFFFF; }
+.profile-copy { flex: 1; margin-left: 18rpx; }
+.profile-name { color: #3F617B; font-size: 29rpx; font-weight: 800; }
+.profile-mode { display: inline-block; margin-top: 10rpx; color: #5C9279; background: rgba(255,255,255,.72); padding: 6rpx 14rpx; border-radius: 20rpx; font-size: 21rpx; }
+.edit-profile { color: #6184A0; font-size: 24rpx; padding: 14rpx; }
+
+.progress-card { padding-bottom: 24rpx; }
+.card-heading, .point-row, .task-heading { display: flex; align-items: center; justify-content: space-between; }
+.progress-count { color: #5B9B7A; font-weight: 800; font-size: 28rpx; }
+.progress-track, .point-track { height: 16rpx; background: #EDF2F6; border-radius: 20rpx; overflow: hidden; margin-top: 18rpx; }
+.progress-fill, .point-fill { height: 100%; background: linear-gradient(90deg, #8BD3AE, #B6E5C7); border-radius: 20rpx; }
+.point-row { margin-top: 26rpx; }
+.point-label { color: #9A783D; font-size: 25rpx; }
+.point-value { color: #D79A3E; font-size: 42rpx; font-weight: 800; }
+.point-unit { font-size: 23rpx; }
+.point-track { height: 12rpx; margin-top: 12rpx; }
+.point-fill { background: linear-gradient(90deg, #F4C96D, #F6DFA1); }
+.point-hint { text-align: center; color: #A07A40; font-size: 22rpx; margin-top: 16rpx; }
+
+.task-section { margin-top: 10rpx; }
+.task-heading { margin: 24rpx 4rpx 18rpx; }
+.task-tip { color: #9BAAB8; font-size: 22rpx; }
+.task-card { display: flex; align-items: center; background: #FFFFFF; border-radius: 24rpx; padding: 20rpx; margin-bottom: 16rpx; box-shadow: 0 8rpx 24rpx rgba(91,133,173,.06); }
+.task-completed { background: #F0FAF4; }
+.task-icon { width: 66rpx; font-size: 42rpx; }
+.task-copy { flex: 1; min-width: 0; }
+.task-title { color: #435A70; font-size: 27rpx; font-weight: 700; }
+.task-subtitle { color: #9AAAB8; font-size: 21rpx; margin-top: 7rpx; }
+.check-button { margin: 0; padding: 0 20rpx; height: 66rpx; line-height: 66rpx; background: #83CBA7; color: #FFFFFF; font-size: 22rpx; white-space: nowrap; }
+.check-button.checked { background: #DDEFE5; color: #5D9A78; }
+.check-button[disabled] { opacity: 1; }
+.loading-card, .error-card { text-align: center; padding: 48rpx 28rpx; }
+.loading-text, .error-text { color: #7D93A7; }
+.retry-button { margin-top: 24rpx; background: #83CBA7; color: #FFFFFF; }
+.footer-note { text-align: center; color: #A0AFBC; font-size: 21rpx; padding: 18rpx 0 10rpx; }

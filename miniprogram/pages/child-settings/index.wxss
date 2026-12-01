@@ -1,0 +1,21 @@
+.settings-hero { padding: 16rpx 8rpx 28rpx; }
+.settings-title { color: #3F6380; font-size: 38rpx; font-weight: 800; }
+.settings-subtitle { color: #8299AC; font-size: 24rpx; margin-top: 10rpx; }
+.nickname-input { height: 82rpx; line-height: 82rpx; background: #F7FAFD; border: 2rpx solid #EDF2F6; border-radius: 18rpx; padding: 0 22rpx; margin-top: 20rpx; color: #40586D; }
+.avatar-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16rpx; margin-top: 22rpx; }
+.avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 142rpx; border: 3rpx solid #EEF2F7; border-radius: 22rpx; background: #F9FBFE; }
+.avatar-selected { border-color: #83CBA7; background: #F0FAF4; }
+.avatar-emoji { font-size: 54rpx; }
+.avatar-label { color: #71869A; font-size: 21rpx; margin-top: 8rpx; }
+.avatar-check { position: absolute; top: 6rpx; right: 12rpx; color: #4F9C73; font-size: 24rpx; font-weight: 800; }
+.section-note { color: #91A1B0; font-size: 22rpx; margin-top: 10rpx; line-height: 1.6; }
+.mode-option { display: flex; align-items: flex-start; gap: 16rpx; border: 2rpx solid #EDF2F6; background: #FAFCFE; border-radius: 20rpx; padding: 20rpx; margin-top: 16rpx; }
+.mode-selected { border-color: #83CBA7; background: #F0FAF4; }
+.mode-disabled { opacity: .62; }
+.mode-radio { color: #6DAF8D; font-size: 30rpx; line-height: 1.2; }
+.mode-copy { flex: 1; }
+.mode-title { color: #4A6176; font-weight: 700; font-size: 26rpx; }
+.mode-description { color: #8B9BAA; font-size: 21rpx; line-height: 1.5; margin-top: 8rpx; }
+.coming-soon { color: #A58A5B; background: #FFF4D9; padding: 5rpx 10rpx; border-radius: 16rpx; font-size: 18rpx; white-space: nowrap; }
+.save-button { margin-top: 12rpx; height: 88rpx; line-height: 88rpx; color: #FFFFFF; background: #7CC6A2; font-weight: 700; }
+.loading { text-align: center; color: #8299AC; padding: 50rpx; }

@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/child-settings/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "QMyToDo 小小成长计划",
+    "navigationBarBackgroundColor": "#EAF6FF",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F6FAFF",
+    "backgroundTextStyle": "light"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

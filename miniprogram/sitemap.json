@@ -1,0 +1,9 @@
+{
+  "desc": "QMyToDo mini program page indexing policy",
+  "rules": [
+    {
+      "action": "disallow",
+      "page": "*"
+    }
+  ]
+}
