@@ -214,7 +214,7 @@ Page({
       INVALID_DAILY_DRAW_LIMIT: '每日抽奖次数需为 1–10 次',
       PRIZE_LIMIT_REACHED: '奖品数量已达到 100 项上限',
       PRIZE_NOT_FOUND: '没有找到这项奖品',
-      CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式'
+      INVALID_LOCAL_DATA: '本地数据异常，请检查备份'
     };
     return messages[code] || '操作失败，请稍后重试';
   }

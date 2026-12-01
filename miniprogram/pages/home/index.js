@@ -27,14 +27,8 @@ Page({
     errorMessage: ''
   },
 
-  onLoad() {
-    this.loadHome();
-  },
-
   onShow() {
-    if (this.data.activeChildId) {
-      this.loadHome();
-    }
+    this.loadHome();
   },
 
   async loadHome() {
@@ -148,6 +142,10 @@ Page({
     });
   },
 
+  onOpenDataBackup() {
+    wx.navigateTo({ url: '/pages/data-backup/index' });
+  },
+
   onPullDownRefresh() {
     const childId = this.data.activeChildId;
     if (childId) {
@@ -167,7 +165,10 @@ Page({
       CHECK_IN_FORBIDDEN: '当前打卡模式不允许此身份操作',
       TASK_NOT_AVAILABLE: '任务不存在或已停用',
       TASK_NOT_ASSIGNED_TO_CHILD: '这项任务不属于当前孩子',
-      CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式',
+      INVALID_LOCAL_DATA: '本地数据异常，请使用数据备份页恢复有效备份',
+      INVALID_LOCAL_MANIFEST: '本地数据提交指针异常，请勿清理微信数据',
+      FILE_API_UNAVAILABLE: '当前微信版本不支持本地文件，请升级微信',
+      UNSUPPORTED_DATA_VERSION: '数据来自更高版本，请升级小程序',
       INVALID_NICKNAME: '昵称请填写 1 到 12 个字符',
       INVALID_AVATAR: '请选择有效头像'
     };

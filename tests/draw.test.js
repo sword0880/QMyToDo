@@ -18,7 +18,13 @@ global.wx = {
   }
 };
 
-const demoStore = require('../miniprogram/services/demo-store');
+const { createLocalRepository } = require('../miniprogram/services/repositories/local-repository');
+const { createLocalStateStore } = require('../miniprogram/services/repositories/local-state');
+const demoStore = createLocalRepository(createLocalStateStore({
+  get: (key) => wx.getStorageSync(key),
+  set: (key, value) => wx.setStorageSync(key, value),
+  has: (key) => storage.has(key)
+}));
 const { getLocalBusinessDate } = require('../miniprogram/utils/date');
 const { selectWeightedPrize, getDrawEligibility } = require('../shared/domain/draw');
 const { getPointSummary } = require('../shared/domain/points');

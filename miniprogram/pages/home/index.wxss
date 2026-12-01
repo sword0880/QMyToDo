@@ -78,3 +78,6 @@
 .loading-text, .error-text { color: #7D93A7; }
 .retry-button { margin-top: 24rpx; background: #83CBA7; color: #FFFFFF; }
 .footer-note { text-align: center; color: #A0AFBC; font-size: 21rpx; padding: 18rpx 0 10rpx; }
+.backup-entry {
+  margin-top: 24rpx;
+}

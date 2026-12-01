@@ -3,7 +3,7 @@ const {
   buildWheelSegments,
   getWheelTargetRotation,
   isValidDrawRequestId
-} = require('../../../shared/domain/draw');
+} = require('../../domain/draw');
 
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -62,7 +62,9 @@ Page({
       const prizes = result.prizes || [];
       const wheel = buildWheelSegments(prizes);
       const records = result.drawRecords || [];
-      const pendingStorageKey = 'qmytodo.pendingDraw.' + child.childId;
+      const generation = result.storageGeneration;
+      const pendingStorageKey = 'qmytodo.pendingDraw.' + child.childId + (generation ? '.' + generation : '');
+      this._pendingStorageKey = pendingStorageKey;
       const pendingRequestId = wx.getStorageSync(pendingStorageKey);
       const recoveredRecord = isValidDrawRequestId(pendingRequestId)
         ? records.find((record) => record.requestId === pendingRequestId)
@@ -108,12 +110,7 @@ Page({
     if (this._drawInFlight || this.data.isDrawing || !this.data.canDraw || !this.data.childId) return;
     this._drawInFlight = true;
 
-    const storageKey = 'qmytodo.pendingDraw.' + this.data.childId;
-    let requestId = wx.getStorageSync(storageKey);
-    if (!isValidDrawRequestId(requestId)) {
-      requestId = makeRequestId();
-      wx.setStorageSync(storageKey, requestId);
-    }
+    const storageKey = this._pendingStorageKey || 'qmytodo.pendingDraw.' + this.data.childId;
 
     this.setData({
       isDrawing: true,
@@ -123,6 +120,11 @@ Page({
     });
 
     try {
+      let requestId = wx.getStorageSync(storageKey);
+      if (!isValidDrawRequestId(requestId)) {
+        requestId = makeRequestId();
+        wx.setStorageSync(storageKey, requestId);
+      }
       const result = await api.drawPrize({
         childId: this.data.childId,
         requestId
@@ -212,7 +214,7 @@ Page({
       NO_AVAILABLE_PRIZES: '暂时没有可抽取的奖品，请让家长添加奖品',
       INVALID_DRAW_REQUEST: '抽奖请求无效，请重新操作',
       INVALID_DRAW_RESPONSE: '抽奖结果暂未确认，请重试以恢复本次结果',
-      CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式',
+      INVALID_LOCAL_DATA: '本地数据异常，请检查备份',
       DRAW_FAILED: '抽奖暂时失败，请使用同一次抽奖请求重试'
     };
     return messages[code] || '抽奖中心暂时无法使用，请稍后重试';

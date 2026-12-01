@@ -1,95 +1,52 @@
 # QMyToDo 技术架构说明
 
-> 版本：0.3  
-> 状态：奖品与抽奖代码已实现；真实云环境待部署和验收
+> 版本：0.4 | 更新：2026-12-01
+> 第一阶段本地存储已实现 Repository、原子业务提交及备份恢复；微信真机验收待完成。CloudBase 是第二阶段。
 
 ## 1. 技术选型
 
 - 微信原生小程序：WXML、WXSS、JavaScript。
-- CloudBase 云函数：承载身份解析、权限校验和业务写入。
-- CloudBase 文档型数据库：家庭、孩子、任务、完成记录、积分流水、奖品和抽奖记录。
-- 内置头像资源：首版不依赖用户上传文件。
-- 本地演示模式：在缺少 AppID/CloudBase 环境时可预览 UI 和本地流程，不作为多设备生产模式。
+- 第一阶段：单设备正式本地文件存储（wx.env.USER_DATA_PATH 双槽快照 + 微信缓存小型提交指针）；不接后台或云数据库。
+- 第一阶段使用内置头像；孩子没有手机时由家长统一管理。
+- 第二阶段：CloudBase 云函数和文档数据库；当前 cloudfunctions 保留预研实现及模拟测试，不启用、不部署。
 
-参考官方文档：
-- 小程序调用云函数及 OPENID 上下文：https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram
-- 数据库事务：https://docs.cloudbase.net/database/transaction
+## 2. 代码分层
 
-## 2. 目录边界
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 页面 | miniprogram/pages | UI、交互、展示，不直接写业务数据 |
+| API | miniprogram/services/api.js | 页面统一入口，抽奖请求/返回校验 |
+| 接口 | miniprogram/services/repositories/contract.js | 可插拔 Repository 操作契约 |
+| 装配 | miniprogram/services/repositories/index.js | 第一阶段只实例化 LocalRepository，拒绝未知 provider |
+| 本地适配器 | local-repository.js、local-operations.js | 查询、业务命令、幂等和业务规则 |
+| 本地事务/版本 | local-state.js、initial-state.js、wx-file-driver.js | 版本、校验、双槽文件提交指针、旧缓存迁移、恢复 |
+| 领域 | miniprogram/domain | 纯规则；shared/domain 兼容测试入口，避免打包越根引用 |
+| 备份 | services/local-backup.js、pages/data-backup | 版本化全量 JSON 导出、检查、恢复前副本 |
+| 第二阶段 | cloudfunctions | 云端事务、可信身份、权限预研 |
+| 文档 | docs | 需求、设计、架构、实施、问题清单 |
 
-- miniprogram/pages：页面和交互，不直接写数据库。
-- miniprogram/services：统一 API 调用和演示数据适配。
-- miniprogram/config：本地环境配置，不存放密钥。
-- cloudfunctions：服务端业务函数。
-- shared/domain：纯业务规则，便于 Node.js 单元测试；小程序本地演示适配器复用该领域规则。
-- CloudBase 云函数各自独立部署，抽奖/看板所需领域逻辑内置在函数目录，避免部署单个函数时引用云函数目录之外的文件。
-- docs：需求、设计、架构、实施计划和问题清单。
+详细接口参数、返回值、版本、备份格式和 CloudBase 数据映射、切换/回滚机制见 [存储架构契约](STORAGE_ARCHITECTURE.md)。
 
-## 3. 身份与权限
+## 3. 业务一致性与权限
 
-云函数从 cloud.getWXContext() 取得 OPENID，不信任客户端提交的 actorId 或 actorType。
-- 家长：families.ownerOpenId 与 OPENID 匹配。
-- 孩子：child_bindings 中存在有效 OPENID-childId 绑定。
-- parent_only：只允许家长普通打卡。
-- child_only：只允许绑定孩子身份普通打卡。
-- both：家长和绑定孩子身份均可普通打卡。
-- 管理纠错是独立的家长管理操作，不走普通打卡权限。
+首版固定本机家长操作者；不提供跨设备身份绑定或安全隔离。两个孩子按 childId 独立记账和读取。parent_only 默认；both 保留家长功能和未来授权字段，child_only 需要第二阶段身份绑定后才可使用。当前不把客户端 actorId/actorType 作为可信身份。
 
-首版默认 parent_only。孩子身份绑定流程未在首批代码中开放；在绑定实现前，child_only 不能被视为可用的生产模式。
+- 打卡：按 childId + taskId + businessDate 防重。同一次业务提交写完成记录、+1 流水和孩子余额。
+- 抽奖：按 childId + requestId 防重，重试返回原记录，原子更新积分、负向流水、库存、抽奖记录和余额/每日次数。奖品软删除保留历史快照。
+- 抽奖规则：累计默认 10 分，每日默认 7 分、每日 1 次，可配置消耗和次数；点数模式切换 UI 待实现。宝箱和转盘仅展示已经持久化的中奖结果。
+- 本地 JS 同步读/改/验/提交，写入非活动文件、核对内容，最后一次小指针写入发布；旧活动文件在提交前不变，异常不返回成功。这不等同于云端事务/断电恢复。客户端抽奖同步锁和待处理 requestId 保护快速连点和返回结果前重启；备份恢复后隔离旧待处理键。
+- 固定家庭时区 Asia/Shanghai；本机时间决定日期，历史日期不重算。服务器可信时间需第二阶段。
+- 版本化数据与备份在加载、导入时校验，格式异常不静默初始化覆盖旧数据。备份额外对账累计/每日积分、日期与每日抽奖次数。
 
-## 4. 任务打卡一致性
+## 4. 配置与运行
 
-- 服务端根据家庭时区计算 businessDate。
-- 完成记录使用 childId + taskId + businessDate 形成确定性业务键。
-- 在服务端数据库事务中校验家庭/孩子/任务/操作者权限。
-- 同一事务创建 daily_completions、point_ledger，并更新孩子积分汇总。
-- 家长与孩子并发请求发生事务冲突时，重试后读取已存在完成记录，返回 alreadyCompleted，不再加分。
-- 积分流水是审计事实源；children 中的余额是事务维护的汇总值。
+- config.storageProvider=local；不存在可直接开启云端的配置分支。
+- project.config.json 当前 touristappid 用于开发工具预览；发布需正式 AppID。
+- 真实文件目录容量、大快照读写、提交指针异常、微信文件分享与选择能力、退出重启、清理/换机恢复、转盘动画等仍需微信开发者工具和手机验收。
+- 不将真实服务密钥、认证凭据放入 Git。
 
-## 4.1 奖品与抽奖一致性
-- getRewards：校验当前微信身份对孩子档案的访问权，读取奖品池、当前积分、抽奖资格和最近 20 条抽奖记录。
-- managePrizes：仅家庭 ownerOpenId 可新增、编辑、停用/软删除奖品，以及修改抽奖展示形式和消费规则。
-- drawPrize：服务端根据 family_settings.drawStyle 选择展示形式；客户端不能传入或决定中奖奖品。
-- 抽奖资格默认值：累计模式每次 10 分；每日模式每次 7 分、默认每天 1 次。上述数值保存在 family_settings 中，可由家长配置。
-- draw_records 的文档 ID 为 draw_ + hash(childId + ':' + requestId)；同一请求重试会命中原记录。
-- point_ledger 为每次抽奖写入一笔负数流水，ledgerId 由 drawId 确定性生成。
-- 单次抽奖事务内完成：读取孩子/家庭/设置/幂等记录/候选奖品；校验身份、积分和次数；选择奖品；扣减有限库存；写 draw_records；写 point_ledger；更新 children 的余额和每日抽奖次数。
-- 任何一步抛出异常都会使 CloudBase runTransaction 回滚，不会出现“扣分但无中奖记录”或“有中奖记录但未扣分”。
-- CloudBase 事务不支持 where 查询：奖品候选 ID 在事务外查询；事务内通过 doc 并发读取候选奖品并再次校验库存/启用状态，最终只更新被选中的奖品文档。
-- 并发抽奖会争用同一孩子余额文档和/或奖品库存文档；写冲突由 runTransaction 重试。重试时重新读取余额和库存，再决定是否允许抽奖。
-- 同 requestId 的重复请求返回原记录；不同 requestId 是不同抽奖意图，只有剩余积分、每日次数和库存允许时才能再次成功。
-- 客户端为每次抽奖生成并持久化 requestId；只有收到 childId/requestId 匹配的持久化中奖记录后才清除。弱网超时或应用重启时，重试复用同一 requestId；加载最近 20 条记录时若发现待恢复请求，先恢复结果再清理本地待处理标记。
-- 幸运转盘按同一份可抽奖奖品列表和权重生成扇区；服务端返回 prizeId/wheelIndex，前端按 prizeId 计算停止角度，动画展示与已提交的中奖结果一致，不在客户端重新抽样。
-- CloudBase 事务内只执行 doc 级读写；奖品候选查询在事务外完成，候选文档在事务内重新读取。事务回调不调用外部服务，需控制读写数量以满足 CloudBase 单事务 10 秒限制。
-- 本地演示模式将积分、积分流水、奖品库存和抽奖记录在一次 wx.setStorageSync 中保存；这只保证单设备演示写入，不提供多设备分布式事务。
+## 5. 第二阶段设计边界
 
-## 5. 数据隔离
+CloudBaseRepository 实现同一业务操作契约；真实环境中云函数解析 OPENID、校验家庭和孩子绑定关系、服务端计算业务日期。打卡和抽奖在 CloudBase 事务中处理；事务内候选奖品重新读取并校验库存、按唯一业务键幂等；冲突重试重新读取余额和库存。现有云函数与事务模拟测试保留，但真实云环境事务限制、权限、迁移 ID 映射及跨设备行为尚未验收。
 
-所有孩子级业务记录必须包含 childId。家长可访问所属家庭两个孩子；孩子身份只能访问绑定的一个 childId。客户端切换孩子只是请求上下文，不构成授权依据。
-
-## 6. 配置与环境
-
-- project.config.json 使用 touristappid 占位，仅供开发工具预览。
-- CloudBase 环境 ID 留空时启用本地演示模式。
-- 正式接入前需提供真实小程序 AppID、创建 CloudBase 环境、关联 AppID、部署云函数并配置数据库权限。
-- 不将 AppSecret、服务密钥或真实环境凭据提交到 Git。
-
-## 7. 当前代码结构
-
-- miniprogram/pages/home：家庭首页、两个孩子切换、任务列表和家长代打卡。
-- miniprogram/pages/child-settings：孩子昵称、内置头像和打卡模式设置。
-- miniprogram/services/api：本地演示与云端函数统一入口。
-- miniprogram/services/demo-store：当前设备本地演示数据，不支持跨设备同步。
-- cloudfunctions/bootstrap：首次家庭初始化，创建两个孩子档案和十项默认任务。
-- cloudfunctions/getDashboard：校验家庭/孩子访问权限并读取任务、积分进度。
-- cloudfunctions/checkInTask：校验操作者模式，在事务中创建完成记录、积分流水并更新余额。
-- cloudfunctions/updateChildProfile：家长更新孩子昵称、头像和打卡模式。
-- cloudfunctions/getRewards：读取当前孩子的奖品池、抽奖资格和历史记录。
-- cloudfunctions/managePrizes：家庭家长管理奖品与抽奖规则。
-- cloudfunctions/drawPrize：抽奖服务，事务内扣积分、减库存、写积分流水和中奖记录。
-- shared/domain/draw：抽奖资格、权重抽样和本地演示余额计算纯函数。
-
-## 8. 首批边界
-
-当前代码已提供双孩子档案初始化、头像选择、家长代打卡、本地演示模式、打卡事务、奖品管理、抽奖中心、宝箱/转盘展示、抽奖历史、奖品库存和抽奖事务。抽奖服务将积分扣减、负向积分流水、奖品库存更新、draw_records 和孩子余额更新放在同一 CloudBase 事务中，并以 childId + requestId 实现请求幂等。
-真实 CloudBase 环境尚未配置，新增云函数需要分别部署；微信开发者工具编译、真实云环境事务冲突/回滚和真机 UI 尚未验收。孩子身份绑定、孩子自主端完整流程、管理纠错 UI 仍为后续事项。
+本地家庭快照必须经备份、只读锁、分批幂等导入、对账、发布、家长确认后切换；不允许直接改配置或双写。本地历史操作者标记原样保留。详见 [迁移契约](STORAGE_ARCHITECTURE.md#5-第二阶段-cloudbase-迁移尚未实现)。

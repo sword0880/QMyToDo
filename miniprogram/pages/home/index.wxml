@@ -99,4 +99,8 @@
 
     <view class="footer-note">每个孩子的任务和积分独立记录 💛</view>
   </block>
+  <view class="card backup-entry" bindtap="onOpenDataBackup">
+    <view class="section-title">💾 数据备份与恢复</view>
+    <view class="subtitle">仅存于本机，换手机前请备份 ›</view>
+  </view>
 </view>
