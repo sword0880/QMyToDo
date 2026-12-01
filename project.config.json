@@ -2,18 +2,9 @@
   "description": "QMyToDo 微信小程序",
   "packOptions": {
     "ignore": [
-      {
-        "type": "folder",
-        "value": "docs"
-      },
-      {
-        "type": "folder",
-        "value": "tests"
-      },
-      {
-        "type": "folder",
-        "value": "shared"
-      }
+      { "type": "folder", "value": "docs" },
+      { "type": "folder", "value": "tests" },
+      { "type": "folder", "value": "shared" }
     ]
   },
   "setting": {
@@ -33,6 +24,5 @@
   "libVersion": "3.8.0",
   "appid": "touristappid",
   "projectname": "QMyToDo",
-  "miniprogramRoot": "miniprogram/",
-  "cloudfunctionRoot": "cloudfunctions/"
+  "miniprogramRoot": "miniprogram/"
 }
