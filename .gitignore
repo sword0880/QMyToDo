@@ -1,0 +1,9 @@
+node_modules/
+miniprogram_npm/
+project.private.config.json
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+cloudfunctions/**/node_modules/
