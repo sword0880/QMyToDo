@@ -1,7 +1,7 @@
 # QMyToDo 产品需求说明书
 
-> 版本：V1.3  
-> 状态：需求基线（已确认项与技术待决项分开管理）  
+> 版本：V1.4  
+> 状态：产品基线；V1 本地优先技术决策已确认  
 > 日期：2026-12-01
 
 ## 1. 产品目标
@@ -26,6 +26,8 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 - 首版不要求上传真实照片；相册上传属于后续扩展，需另行确认隐私与审核要求。
 
 ### 2.3 每个孩子独立配置打卡操作模式
+
+> V1 范围约束：首版仅在家长自己的手机上运行，只启用家长代打卡（parent_only）。child_only / both 作为未来身份授权和多设备能力的领域预留，首版不提供启用入口，也不宣称可在孩子手机上使用。
 家长可针对每个孩子分别设置以下模式：
 
 | 模式 | 标识 | 行为 |
@@ -44,23 +46,23 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 - 孩子身份绑定的具体方式、授权确认方式、解绑与换机流程属于技术决策，不能仅凭客户端传入 childId 建立信任。
 
 ### 2.4 操作者与受益孩子分离
-每次打卡必须同时记录：
+每次打卡必须记录：
 - childId：获得积分的孩子，即受益人。
-- actorId：实际操作人的可信身份标识。
-- actorType：parent 或 child。
-- source：操作来源，例如 mini_program。
-- completedAt：服务端记录的完成时间。
-- businessDate：按家庭时区计算的业务日期。
+- actorId：本地操作标识，例如 local-parent。
+- actorType：首版固定为 parent。
+- source：操作来源，例如 mini_program_local。
+- completedAt：本机记录的完成时间。
+- businessDate：按设备本地日期计算的业务日期。
 - requestId：请求幂等标识。
 - taskId：完成的事项。
 
-客户端传入的 actorId/actorType 不可信。服务端必须根据微信调用上下文和家庭/孩子绑定关系确定实际操作者。
+首版没有登录和服务端身份认证，actorId/actorType 仅用于本地操作审计，不构成安全认证。未来云端版本必须由服务端根据可信身份上下文重新确定操作者。
 
 ### 2.5 任务打卡直接加分
 - 每项有效事项完成增加 1 分。
-- 允许的操作者完成打卡后立即记分，不设置逐项审核队列。
+- 家长根据孩子实际完成情况直接勾选，不设置逐项审核队列。
 - 同一孩子、同一任务、同一业务日期只能产生一次有效完成和一笔 +1 积分。
-- 家长代打卡与孩子自主打卡共用同一幂等规则；两端并发时也只能成功一次。
+- 打卡、完成记录和积分流水由 Service 层在一次状态更新中完成。
 - 家长可查看任务记录；管理纠错必须保留原记录、调整流水、操作者、时间和原因，不允许静默修改。
 
 ### 2.6 两种积分模式
@@ -163,114 +165,115 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 
 ## 8. 数据模型建议
 
+V1 本地状态至少包含：
+
 | 实体 | 关键字段 |
 |---|---|
-| families | familyId、ownerOpenId、timezone、createdAt |
-| children | childId、familyId、nickname、avatarId、checkInMode、pointBalance、dailyPointDate、dailyPointBalance |
-| child_bindings | bindingId、childId、openid、status、authorizedBy、createdAt、revokedAt |
-| task_templates | taskId、familyId、title、icon、enabled、sort、applicableChildIds |
-| daily_completions | completionId、familyId、childId、taskId、businessDate、actorId、actorType、source、completedAt、requestId |
-| point_ledger | ledgerId、familyId、childId、delta、sourceType、sourceId、actorId、actorType、businessDate、createdAt |
-| family_settings | familyId、pointMode、drawStyle、timezone、effectiveAt |
-| prizes | prizeId、familyId、name、weight、stock、enabled |
-| draw_records | drawId、childId、prizeId、drawStyle、ruleSnapshot、createdAt |
-| operation_logs | operatorId、action、reason、before、after、createdAt |
+| app_state | schemaVersion、familyId、familySettings、createdAt、updatedAt |
+| children | childId、nickname、avatarId、checkInMode、pointBalance、dailyPointDate、dailyPointBalance、createdAt、updatedAt |
+| tasks | taskId、title、icon、enabled、sort、applicableChildIds、createdAt、updatedAt |
+| completions | completionId、childId、taskId、businessDate、actorId、actorType、source、requestId、completedAt |
+| pointLedger | ledgerId、childId、delta、sourceType、sourceId、actorId、actorType、businessDate、createdAt |
+| prizes | prizeId、name、weight、stock、enabled、createdAt、updatedAt |
+| drawRecords | drawId、childId、prizeId、drawStyle、ruleSnapshot、createdAt |
 
 关键约束：
-- 所有孩子业务数据都必须带 childId。
-- 家长/孩子身份由服务端上下文解析。
-- 同一 childId + taskId + businessDate 使用确定性 completionId 或唯一约束防重。
-- 完成记录、积分流水和孩子积分余额更新必须在服务端事务内完成。
-- 两个孩子的余额和抽奖资格独立。
-- 历史记录保留当时规则快照。
+- 所有实体使用稳定 ID，不依赖数组下标。
+- 所有孩子相关业务记录必须包含 childId。
+- 任务完成 ID 由 childId + taskId + businessDate 确定。
+- 积分流水可追溯；孩子余额为汇总值。
+- 所有实体尽量包含 createdAt、updatedAt。
+- schemaVersion 用于未来数据结构迁移。
 
 ## 9. 技术架构建议
 
-首版建议采用微信原生小程序 + 微信云开发 CloudBase：
-- 前端：原生 WXML、WXSS、JavaScript；保持轻量，避免首版引入不必要框架。
-- 后端：CloudBase 云函数。
-- 数据库：CloudBase 文档型数据库。
-- 图片：内置头像资源优先，后续再考虑云存储。
+V1 采用微信原生小程序 + 本地优先架构：
 
-选择理由：小程序可通过 wx.cloud.callFunction 调用云函数，云函数可从可信上下文取得 OPENID；服务端事务用于完成任务、积分流水和余额的原子更新。参考 CloudBase 官方文档：
-- https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram
-- https://docs.cloudbase.net/database/transaction
+- 前端：原生 WXML、WXSS、JavaScript。
+- 页面层：只负责展示与交互，通过 Service 执行业务。
+- Service 层：负责初始化、任务、打卡、积分、设置和备份恢复等业务用例。
+- Repository 契约：统一异步数据访问接口，Service 不依赖具体存储 API。
+- LocalRepository：V1 唯一启用的实现，使用微信小程序本地存储。
+- CloudRepository：仅保留未来扩展位置，V1 不实现、不调用。
 
-开发环境未提供真实 AppID 和 CloudBase 环境 ID。代码使用占位配置与本地演示模式，不得提交真实密钥。接入真实云环境前，必须完成 AppID 绑定、集合初始化、权限和部署配置。
+首版不需要 CloudBase 环境、云数据库、云函数、自建服务器、登录或多设备同步。未来增加云端能力时，应通过新的 Repository 适配器接入，并补充身份、同步、冲突和权限设计。
 
 ## 10. 安全与一致性
 
-- 普通打卡必须经过云函数鉴权；客户端不得直接写积分余额、完成记录或抽奖结果。
-- actorId 和 actorType 只能由服务端身份解析产生。
-- 孩子绑定关系必须由家长授权，可撤销；孩子不能访问兄弟姐妹档案。
-- 家长管理纠错独立于普通打卡权限，即使孩子设置 child_only，家长仍可管理和纠错。
-- 家长纠错以冲正/调整流水表达，保留原始记录。
-- 重复请求使用确定性业务键和数据库事务防重。
-- 所有日期使用家庭配置时区，由服务端计算 businessDate。
-- 日志不记录密钥、验证码或敏感认证凭据。
+- V1 所有业务数据保存在当前设备，不上传家庭数据。
+- 本地存储不是安全隔离边界；设备使用者可能访问或修改数据，不在本地保存敏感认证信息。
+- 普通打卡固定由家长操作，actorType=parent 仅作为本地审计字段。
+- 同一 childId + taskId + businessDate 只允许一条有效完成记录。
+- 打卡、完成记录和积分流水必须在同一次状态保存中完成。
+- 导入备份先校验格式和版本；失败时不得覆盖现有数据。
+- 未来云端版本必须重新实现身份认证、权限校验、并发防重和服务端事务，不能把本地校验当作安全边界。
 
 ## 11. 首版与后续范围
 
-### P0/P1：首批可运行闭环
-- 小程序工程骨架和本地演示模式。
+### V1：本地可用版本
+- 原生微信小程序工程和本地数据初始化。
 - 两个孩子档案、切换和内置 Q 版头像。
-- 每个孩子的打卡模式配置字段与家长端设置。
-- 家长代打卡完整流程。
-- 操作者/受益孩子分离的记录模型。
-- 服务端幂等打卡、积分流水和余额原子更新。
-- 架构、实施计划和问题清单。
+- 家长在自己的手机上为两个孩子打卡。
+- 默认任务清单及任务完成状态。
+- 每项任务 +1 分，积分流水和重复打卡防护。
+- 累计 10 分 / 每日 7 分两种积分模式。
+- 家长可配置的基础设置。
+- 数据结构版本、旧数据迁移、JSON 导出与导入。
+- Repository / Service 分层；LocalRepository 为唯一启用实现。
 
-### 后续阶段
+### V1 明确不做
+- CloudBase、云数据库、云函数和自建后台。
+- 登录、家庭成员账号和多设备同步。
+- 孩子自主打卡、微信身份绑定和换机授权。
+- 独立后台管理网站。
+
+### 后续版本
+- 云端 Repository 适配器与数据同步。
 - 孩子微信身份绑定、授权、解绑和换机。
-- child_only 与 both 模式的孩子端完整验证。
 - 家长管理纠错 UI。
-- 两种积分模式设置与跨日处理完善。
-- 奖品管理、宝箱、转盘和抽奖事务。
-- 统计、真机测试和发布。
+- 奖品管理、宝箱、转盘和完整抽奖事务。
+- 统计、真机测试和发布准备。
 
 ## 12. 待确认与技术决策
 
 | 编号 | 项目 | 当前状态/建议 |
 |---|---|---|
-| D-01 | 孩子微信身份绑定方式 | 技术待决：家长生成一次性绑定码/二维码，孩子登录后确认；需设计过期、限次和撤销 |
-| D-02 | 孩子身份认证 | 技术待决：以云函数可信 OPENID + 家长授权绑定为基础 |
-| D-03 | 家长 PIN 是否额外需要 | 待确认；微信身份可识别家长，但本机误操作保护可加 PIN |
-| D-04 | 累计模式抽奖是否扣 10 分 | 建议每次抽奖扣 10 分，剩余保留 |
-| D-05 | 累计达到 20 分是否可抽两次 | 建议按 10 分一张资格，可连续消费 |
-| D-06 | 每日模式抽奖次数 | 建议每日最多一次 |
-| D-07 | 每日模式超过 7 分 | 继续记分，但不增加当日次数（待确认） |
-| D-08 | 每日未使用资格 | 建议日切失效（待确认） |
-| D-09 | 模式切换生效时间 | 建议次日生效（待确认） |
+| D-01 | 孩子微信身份绑定方式 | V2 再设计；V1 不启用 |
+| D-02 | 孩子身份认证 | V2 再设计；V1 不登录 |
+| D-03 | 家长 PIN 是否额外需要 | V1 暂不增加；按实际使用反馈再决定 |
+| D-04 | 累计模式抽奖是否扣 10 分 | 待确认，不在未确认前写死 |
+| D-05 | 累计达到 20 分是否可抽两次 | 待确认 |
+| D-06 | 每日模式抽奖次数 | 待确认 |
+| D-07 | 每日模式超过 7 分 | 待确认 |
+| D-08 | 每日未使用资格 | 待确认 |
+| D-09 | 模式切换生效时间 | 建议即时生效，仍需确认 |
 | D-10 | 孩子能否撤销打卡 | 建议不允许自行撤销，家长纠错 |
 | D-11 | 奖品权重/概率 | 建议配置权重并归一化 |
 | D-12 | 奖品库存为零 | 自动排除无库存奖品 |
-| D-13 | 首版真实部署 | 需要用户提供/配置小程序 AppID 与 CloudBase 环境 |
-| D-14 | 家庭时区 | 默认建议 Asia/Shanghai，可由家长设置 |
+| D-13 | 云端同步 | V2 需求，非 V1 阻塞项 |
+| D-14 | 家庭时区 | V1 默认 Asia/Shanghai，使用设备本地日期 |
+| D-15 | 本地备份格式 | JSON；包含 schemaVersion、导出时间和业务数据 |
 
 ## 13. 验收标准
 
 | ID | 场景 | 预期 |
 |---|---|---|
-| AT-01 | 首次初始化家庭 | 创建两个独立孩子档案，默认 parent_only |
+| AT-01 | 首次启动 | 本地初始化两个独立孩子档案和默认任务 |
 | AT-02 | 切换孩子 | 当前头像、任务、积分和记录全部切换，不串档 |
-| AT-03 | 更换孩子头像 | 只更新当前孩子，重启后保留 |
-| AT-04 | parent_only 模式 | 家长可打卡，未绑定孩子身份不能打卡 |
-| AT-05 | child_only 模式 | 只有已授权孩子身份可普通打卡 |
-| AT-06 | both 模式 | 家长和已授权孩子都可普通打卡 |
-| AT-07 | 孩子没有手机 | 家长端仍可完成全部首版任务操作 |
-| AT-08 | 家长代打卡 | actorType=parent，childId 指向受益孩子 |
-| AT-09 | 孩子自主打卡 | actorType=child，actorId 来自可信身份 |
-| AT-10 | 家长和孩子并发勾选同一事项 | 只产生一次完成和 +1 分 |
-| AT-11 | 网络重试同一打卡 | 返回已完成，不重复记分 |
-| AT-12 | 家长在 child_only 模式纠错 | 管理纠错允许且有审计记录 |
-| AT-13 | 孩子尝试访问兄弟姐妹数据 | 服务端拒绝 |
-| AT-14 | 累计模式跨日 | 未消费积分保留 |
-| AT-15 | 每日模式跨日 | 新日积分归零，历史保留 |
-| AT-16 | 达到 10/7 分门槛 | 按所选积分模式显示抽奖资格 |
-| AT-17 | 家长选择宝箱/转盘 | 儿童/展示端按配置呈现 |
-| AT-18 | 抽奖重复请求 | 不重复中奖或扣减 |
-| AT-19 | 两个孩子积分 | 完全独立 |
-| AT-20 | 修改任务模板 | 不覆盖历史完成快照 |
+| AT-03 | 更换头像 | 只更新当前孩子，重启后保留 |
+| AT-04 | 家长打卡 | 任务完成后立即 +1 分，不进入审核队列 |
+| AT-05 | 重复打卡 | 同一孩子、任务、业务日期只计分一次 |
+| AT-06 | 积分流水 | 每次有效任务完成产生一条 +1 流水 |
+| AT-07 | 累计模式 | 未抽奖积分跨日保留，达到 10 分显示资格 |
+| AT-08 | 每日模式 | 新业务日期从 0 统计，达到 7 分显示资格，历史保留 |
+| AT-09 | 本地重启 | 退出并重新打开后，孩子、任务和积分数据保留 |
+| AT-10 | 数据迁移 | 旧 demo 数据迁移成功后保留原有孩子、任务和记录 |
+| AT-11 | 导出备份 | 导出文件包含格式版本、schemaVersion 和完整业务数据 |
+| AT-12 | 导入备份 | 合法备份可恢复；无效备份不破坏当前数据 |
+| AT-13 | 存储抽象 | 页面不直接调用业务数据存储 API |
+| AT-14 | 无云环境运行 | 不配置 AppID/CloudBase 环境也能运行本地版本 |
+
+未来云端/孩子自主打卡验收标准在 V2 单独建立，不作为 V1 验收条件。
 
 ## 14. 变更纪律
 

@@ -1,73 +1,138 @@
 # QMyToDo 技术架构说明
 
-> 版本：0.2  
-> 状态：首版骨架设计；真实云环境待配置
+> 版本：1.0  
+> 状态：V1 本地优先架构基线  
+> 更新：2026-12-01
 
-## 1. 技术选型
+## 1. 首版技术决策
+
+QMyToDo V1 采用**纯本地运行**：
 
 - 微信原生小程序：WXML、WXSS、JavaScript。
-- CloudBase 云函数：承载身份解析、权限校验和业务写入。
-- CloudBase 文档型数据库：家庭、孩子、任务、完成记录、积分流水。
-- 内置头像资源：首版不依赖用户上传文件。
-- 本地演示模式：在缺少 AppID/CloudBase 环境时可预览 UI 和本地流程，不作为多设备生产模式。
+- 数据仅保存在当前手机的小程序本地存储中。
+- 不接入 CloudBase、云数据库、云函数或自建服务器。
+- 不实现登录、家庭成员账号、多设备同步和独立后台。
+- 首版由家长在自己的手机上管理两个孩子并完成打卡。
+- 孩子以后使用自己的手机，属于后续版本，需要届时增加云端存储、身份授权和同步能力。
 
-参考官方文档：
-- 小程序调用云函数及 OPENID 上下文：https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram
-- 数据库事务：https://docs.cloudbase.net/database/transaction
+本地优先不是把存储代码直接写进页面。所有业务数据必须经过 Repository 抽象，页面不得直接读写业务数据存储。
 
-## 2. 目录边界
+## 2. 分层架构
 
-- miniprogram/pages：页面和交互，不直接写数据库。
-- miniprogram/services：统一 API 调用和演示数据适配。
-- miniprogram/config：本地环境配置，不存放密钥。
-- cloudfunctions：服务端业务函数。
-- shared/domain：纯业务规则，便于 Node.js 单元测试。
-- docs：需求、设计、架构、实施计划和问题清单。
+```
+Pages（WXML / WXSS / Page）
+        |
+        v
+Services（业务用例、规则校验、积分与打卡）
+        |
+        v
+Repository Contract（统一数据访问接口）
+        |
+        +---- LocalRepository（V1 唯一启用）
+        |
+        +---- CloudRepository（未来适配器，不在 V1 实现）
+```
 
-## 3. 身份与权限
+### Pages
+- 负责展示、用户输入和页面状态。
+- 通过 Service 执行业务操作。
+- 不直接调用 `wx.getStorageSync` / `wx.setStorageSync` 读写业务数据。
+- 当前孩子选择等纯界面偏好可以单独保存，但不得绕过 Service 修改业务实体。
 
-云函数从 cloud.getWXContext() 取得 OPENID，不信任客户端提交的 actorId 或 actorType。
-- 家长：families.ownerOpenId 与 OPENID 匹配。
-- 孩子：child_bindings 中存在有效 OPENID-childId 绑定。
-- parent_only：只允许家长普通打卡。
-- child_only：只允许绑定孩子身份普通打卡。
-- both：家长和绑定孩子身份均可普通打卡。
-- 管理纠错是独立的家长管理操作，不走普通打卡权限。
+### Services
+- 承载初始化、读取看板、任务打卡、孩子资料更新、积分计算、数据备份/恢复等用例。
+- 不依赖微信本地存储 API。
+- 只依赖 Repository 契约，便于未来替换存储实现。
+- 业务规则尽量复用 `shared/domain` 中的纯函数。
 
-首版默认 parent_only。孩子身份绑定流程未在首批代码中开放；在绑定实现前，child_only 不能被视为可用的生产模式。
+### Repository
+V1 采用轻量的异步接口，避免业务层依赖具体存储方式：
 
-## 4. 任务打卡一致性
+- `load()`：读取并返回完整应用状态；首次运行时初始化默认数据。
+- `save(state)`：持久化完整状态。
+- `exportBackup()`：导出包含格式版本和数据版本的备份。
+- `importBackup(payload)`：校验、迁移并恢复备份。
 
-- 服务端根据家庭时区计算 businessDate。
-- 完成记录使用 childId + taskId + businessDate 形成确定性业务键。
-- 在服务端数据库事务中校验家庭/孩子/任务/操作者权限。
-- 同一事务创建 daily_completions、point_ledger，并更新孩子积分汇总。
-- 家长与孩子并发请求发生事务冲突时，重试后读取已存在完成记录，返回 alreadyCompleted，不再加分。
-- 积分流水是审计事实源；children 中的余额是事务维护的汇总值。
+接口使用 Promise，即使本地实现同步，也保持统一异步调用形态。未来 CloudRepository 可以实现相同契约，业务层不直接感知数据来源。
 
-## 5. 数据隔离
+### LocalRepository
+- 使用微信小程序本地存储 API。
+- 负责存储键、数据版本检查、旧数据迁移和备份格式校验。
+- 首版唯一启用的 Repository 实现。
+- 不调用网络、不依赖 AppID、CloudBase 环境或账号登录。
 
-所有孩子级业务记录必须包含 childId。家长可访问所属家庭两个孩子；孩子身份只能访问绑定的一个 childId。客户端切换孩子只是请求上下文，不构成授权依据。
+## 3. 本地数据结构
 
-## 6. 配置与环境
+顶层数据至少包含：
 
-- project.config.json 使用 touristappid 占位，仅供开发工具预览。
-- CloudBase 环境 ID 留空时启用本地演示模式。
-- 正式接入前需提供真实小程序 AppID、创建 CloudBase 环境、关联 AppID、部署云函数并配置数据库权限。
-- 不将 AppSecret、服务密钥或真实环境凭据提交到 Git。
+- `schemaVersion`：数据结构版本。
+- `familyId`：本机家庭数据 ID。
+- `familySettings`：积分模式、抽奖展示形式和时区设置。
+- `children`：两个孩子的档案。
+- `tasks`：任务模板。
+- `completions`：每日任务完成记录。
+- `pointLedger`：积分流水。
+- `prizes` / `drawRecords`：奖品和抽奖数据（按功能阶段启用）。
+- `createdAt` / `updatedAt`：实体创建和更新时间。
 
-## 7. 当前代码结构
+约束：
+- 所有实体使用稳定 ID，不依赖数组下标。
+- 所有孩子相关数据必须包含 `childId`。
+- 任务完成 ID 由 childId、taskId、businessDate 确定，防止同一任务同一天重复计分。
+- 每次有效完成增加 1 分，并写入一条积分流水。
+- 积分流水是可追溯的事实记录；孩子档案中的余额属于便于展示的汇总值。
+- 修改任务不得覆盖历史完成记录。
 
-- miniprogram/pages/home：家庭首页、两个孩子切换、任务列表和家长代打卡。
-- miniprogram/pages/child-settings：孩子昵称、内置头像和打卡模式设置。
-- miniprogram/services/api：本地演示与云端函数统一入口。
-- miniprogram/services/demo-store：当前设备本地演示数据，不支持跨设备同步。
-- cloudfunctions/bootstrap：首次家庭初始化，创建两个孩子档案和十项默认任务。
-- cloudfunctions/getDashboard：校验家庭/孩子访问权限并读取任务、积分进度。
-- cloudfunctions/checkInTask：校验操作者模式，在事务中创建完成记录、积分流水并更新余额。
-- cloudfunctions/updateChildProfile：家长更新孩子昵称、头像和打卡模式。
-- shared/domain：打卡权限与积分门槛纯函数。
+## 4. 数据版本与迁移
 
-## 8. 首批边界
+- 每份持久化数据必须有 `schemaVersion`。
+- 新版本启动时先检查版本，再执行按版本顺序的迁移。
+- 迁移成功并写入新结构后，才允许清理旧存储键。
+- 不认识的未来版本不得直接覆盖或重置，必须提示用户备份/版本不兼容。
+- 导入备份先完整校验，再替换当前数据；校验失败时原数据保持不变。
 
-首批代码已提供双孩子档案初始化、头像选择、家长代打卡、本地演示模式、云函数打卡接口、操作者审计字段、事务幂等和积分流水。孩子身份绑定、孩子自主端完整流程、抽奖和管理纠错 UI 后续迭代。
+## 5. 备份与恢复
+
+V1 必须提供可由用户主动操作的数据导出和恢复能力：
+
+- 导出 JSON，包含产品标识、备份格式版本、数据结构版本、导出时间和业务数据。
+- 导入时校验文件格式、版本、必需集合和实体字段。
+- 导入前提示将替换当前本机数据；不自动合并两份数据。
+- 备份文件由用户自行保存。卸载小程序、清理本地数据或更换手机前，应先导出备份。
+- 不把本地数据误称为云端同步或自动备份。
+
+## 6. V1 的日期与一致性
+
+- 业务日期使用设备本地日期，默认时区配置为 Asia/Shanghai。
+- 同一孩子、同一任务、同一业务日期只能有一条有效完成记录。
+- 打卡、完成记录和积分流水在同一次状态保存中完成。
+- 当前是单设备本地应用，不存在跨设备并发；仍保留确定性 ID 和重复校验，为未来同步迁移打基础。
+
+## 7. 隐私与安全边界
+
+- V1 不收集微信身份、不建立用户登录、不上传家庭数据。
+- 本地存储不是安全隔离边界；能够使用当前设备和小程序的人可能访问或修改本地数据。
+- 不保存密码、身份证号等敏感信息。
+- 未来云端版本必须重新设计身份认证、家庭权限、并发控制、冲突解决和服务端抽奖，不得简单把本地实现直接暴露到客户端。
+
+## 8. 当前目录边界
+
+- `miniprogram/pages`：页面和交互。
+- `miniprogram/services`：业务用例与应用服务。
+- `miniprogram/repositories`：数据访问契约和具体存储实现。
+- `miniprogram/config`：非敏感应用配置。
+- `miniprogram/utils`：日期、格式化等通用工具。
+- `shared/domain`：可独立测试的纯业务规则。
+- `tests`：Node.js 单元测试。
+- `docs`：需求、设计、架构、实施计划和问题清单。
+
+## 9. 未来扩展边界
+
+未来需要多设备时，再增加 CloudRepository（或云端同步适配器），并补充：
+- 家庭与设备身份认证。
+- 本地/云端数据迁移与冲突策略。
+- 离线修改队列和同步状态。
+- 云端唯一约束、事务和服务端时间。
+- 孩子授权绑定、撤销和换机流程。
+
+这些能力不属于 V1，不提前实现，也不允许影响当前本地版本的可运行性。
