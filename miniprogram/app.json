@@ -2,7 +2,8 @@
   "pages": [
     "pages/home/index",
     "pages/child-settings/index",
-    "pages/family-settings/index"
+    "pages/family-settings/index",
+    "pages/task-settings/index"
   ],
   "window": {
     "navigationBarTitleText": "QMyToDo 小小成长计划",

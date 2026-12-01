@@ -49,7 +49,26 @@ test('service updates child profile and family point mode', async () => {
   assert.equal(dashboard.points.threshold, 7);
 });
 
-test('service rejects invalid child, task and settings values', async () => {
+test('task management supports create, edit, enable and stable ordering', async () => {
+  const service = createService(createLocalRepository(createMemoryStorage()));
+  const initial = await service.bootstrap();
+  const task = await service.createTask({ title: '练习钢琴' });
+
+  assert.equal(task.title, '练习钢琴');
+  assert.ok(task.taskId);
+  assert.equal(task.enabled, true);
+
+  const updated = await service.updateTask({ taskId: task.taskId, title: '练琴', enabled: false });
+  assert.equal(updated.title, '练琴');
+  assert.equal(updated.enabled, false);
+
+  const taskIds = initial.tasks.map((item) => item.taskId).reverse().concat([task.taskId]);
+  const ordered = await service.reorderTasks(taskIds);
+  assert.equal(ordered[0].taskId, taskIds[0]);
+  assert.equal(ordered[ordered.length - 1].taskId, task.taskId);
+});
+
+test('service rejects invalid child, task, settings and task titles', async () => {
   const service = createService(createLocalRepository(createMemoryStorage()));
   const initial = await service.bootstrap();
 
@@ -65,4 +84,5 @@ test('service rejects invalid child, task and settings values', async () => {
     service.updateFamilySettings({ pointMode: 'unknown' }),
     /INVALID_POINT_MODE/
   );
+  await assert.rejects(service.createTask({ title: '   ' }), /INVALID_TASK_TITLE/);
 });

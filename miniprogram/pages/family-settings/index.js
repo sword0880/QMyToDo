@@ -56,6 +56,10 @@ Page({
     if (drawStyle && drawStyle !== this.data.drawStyle) this.saveSettings({ drawStyle });
   },
 
+  onOpenTaskSettings() {
+    wx.navigateTo({ url: '/pages/task-settings/index' });
+  },
+
   async onExportBackup() {
     if (this.data.backupBusy) return;
     this.setData({ backupBusy: true });
@@ -63,24 +67,25 @@ Page({
       const content = await api.exportBackup();
       const fileName = 'QMyToDo-backup-' + Date.now() + '.json';
       const filePath = wx.env.USER_DATA_PATH + '/' + fileName;
-      wx.getFileSystemManager().writeFile({
-        filePath,
-        data: content,
-        encoding: 'utf8',
-        success: () => {
-          if (typeof wx.shareFileMessage === 'function') {
-            wx.shareFileMessage({
-              filePath,
-              fileName,
-              success: () => wx.showToast({ title: '备份文件已分享', icon: 'none' }),
-              fail: () => this.copyBackupText(content)
-            });
-          } else {
-            this.copyBackupText(content);
-          }
-        },
-        fail: () => this.copyBackupText(content)
+      await new Promise((resolve, reject) => {
+        wx.getFileSystemManager().writeFile({
+          filePath, data: content, encoding: 'utf8', success: resolve, fail: reject
+        });
       });
+      if (typeof wx.shareFileMessage === 'function') {
+        await new Promise((resolve) => {
+          wx.shareFileMessage({
+            filePath, fileName,
+            success: () => {
+              wx.showToast({ title: '备份文件已分享', icon: 'none' });
+              resolve();
+            },
+            fail: () => this.copyBackupText(content).then(resolve)
+          });
+        });
+      } else {
+        await this.copyBackupText(content);
+      }
     } catch (error) {
       wx.showToast({ title: '导出备份失败', icon: 'none' });
     } finally {
@@ -89,14 +94,20 @@ Page({
   },
 
   copyBackupText(content) {
-    wx.setClipboardData({
-      data: content,
-      success: () => wx.showModal({
-        title: '备份内容已复制',
-        content: '请将剪贴板中的 JSON 内容保存到安全位置。恢复时选择备份文件。',
-        showCancel: false
-      }),
-      fail: () => wx.showToast({ title: '备份导出失败', icon: 'none' })
+    return new Promise((resolve) => {
+      wx.setClipboardData({
+        data: content,
+        success: () => wx.showModal({
+          title: '备份内容已复制',
+          content: '请将剪贴板中的 JSON 内容保存到安全位置。恢复时选择备份文件。',
+          showCancel: false,
+          complete: resolve
+        }),
+        fail: () => {
+          wx.showToast({ title: '备份导出失败', icon: 'none' });
+          resolve();
+        }
+      });
     });
   },
 
@@ -106,13 +117,17 @@ Page({
       wx.showToast({ title: '当前微信版本不支持选择备份文件', icon: 'none' });
       return;
     }
+    this.setData({ backupBusy: true });
     wx.chooseMessageFile({
       count: 1,
       type: 'file',
       extension: ['json'],
       success: (result) => {
         const file = result.tempFiles && result.tempFiles[0];
-        if (!file) return;
+        if (!file) {
+          this.setData({ backupBusy: false });
+          return;
+        }
         wx.getFileSystemManager().readFile({
           filePath: file.path || file.tempFilePath,
           encoding: 'utf8',
@@ -123,8 +138,10 @@ Page({
               confirmText: '恢复备份',
               confirmColor: '#D58A54',
               success: async (modalResult) => {
-                if (!modalResult.confirm) return;
-                this.setData({ backupBusy: true });
+                if (!modalResult.confirm) {
+                  this.setData({ backupBusy: false });
+                  return;
+                }
                 try {
                   await api.importBackup(readResult.data);
                   wx.showToast({ title: '备份恢复成功', icon: 'success' });
@@ -137,12 +154,17 @@ Page({
                 } finally {
                   this.setData({ backupBusy: false });
                 }
-              }
+              },
+              fail: () => this.setData({ backupBusy: false })
             });
           },
-          fail: () => wx.showToast({ title: '读取备份文件失败', icon: 'none' })
+          fail: () => {
+            this.setData({ backupBusy: false });
+            wx.showToast({ title: '读取备份文件失败', icon: 'none' });
+          }
         });
-      }
+      },
+      fail: () => this.setData({ backupBusy: false })
     });
   }
 });

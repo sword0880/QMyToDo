@@ -7,6 +7,12 @@
     </view>
 
     <view class="card">
+      <view class="section-title">每日任务</view>
+      <view class="section-note">添加、修改、排序或停用孩子每天需要完成的任务。</view>
+      <button class="backup-button" bindtap="onOpenTaskSettings">管理每日任务</button>
+    </view>
+
+    <view class="card">
       <view class="section-title">积分规则</view>
       <block wx:for="{{pointModes}}" wx:key="value">
         <view class="choice-option {{pointMode === item.value ? 'choice-selected' : ''}}" data-value="{{item.value}}" bindtap="onSelectPointMode">

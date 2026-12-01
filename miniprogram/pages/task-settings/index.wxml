@@ -1,0 +1,34 @@
+<view class="page">
+  <view class="settings-hero">
+    <view class="settings-title">每日任务管理</view>
+    <view class="settings-subtitle">每项有效任务完成后固定增加 1 分。停用任务不会删除历史记录。</view>
+  </view>
+
+  <view class="card">
+    <view class="task-list-heading">
+      <view class="section-title">任务清单</view>
+      <view class="task-count">{{tasks.length}} 项</view>
+    </view>
+    <view wx:if="{{loading}}" class="loading">正在读取任务…</view>
+    <view wx:elif="{{!tasks.length}}" class="empty-note">还没有任务，添加第一项吧。</view>
+    <block wx:else>
+      <block wx:for="{{tasks}}" wx:key="taskId">
+        <view class="task-row {{item.enabled ? '' : 'task-disabled'}}">
+          <view class="task-order">{{index + 1}}</view>
+          <view class="task-copy">
+            <view class="task-name">{{item.icon}} {{item.title}}</view>
+            <view class="task-status">{{item.enabled ? '启用中 · 完成 +1 分' : '已停用'}}</view>
+          </view>
+          <view class="task-actions">
+            <view class="small-action" data-task-id="{{item.taskId}}" bindtap="onEditTask">编辑</view>
+            <view class="small-action" data-task-id="{{item.taskId}}" data-direction="-1" bindtap="onMoveTask">↑</view>
+            <view class="small-action" data-task-id="{{item.taskId}}" data-direction="1" bindtap="onMoveTask">↓</view>
+            <view class="small-action task-toggle" data-task-id="{{item.taskId}}" data-enabled="{{item.enabled ? 'false' : 'true'}}" bindtap="onToggleTask">{{item.enabled ? '停用' : '启用'}}</view>
+          </view>
+        </view>
+      </block>
+    </block>
+  </view>
+
+  <button class="add-task-button" bindtap="onAddTask" loading="{{saving}}" disabled="{{saving}}">＋ 添加任务</button>
+</view>

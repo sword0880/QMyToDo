@@ -121,10 +121,74 @@ function createService(repositoryProvider) {
     return settings;
   }
 
+  async function createTask(options) {
+    const input = options || {};
+    const title = typeof input.title === 'string' ? input.title.trim() : '';
+    if (!title || title.length > 24) throw new Error('INVALID_TASK_TITLE');
+    const state = await getRepository().load();
+    const now = new Date().toISOString();
+    const task = {
+      taskId: 'task_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
+      title,
+      icon: input.icon || '⭐',
+      enabled: true,
+      sort: state.tasks.reduce((max, item) => Math.max(max, Number(item.sort) || 0), 0) + 1,
+      applicableChildIds: state.children.map((child) => child.childId),
+      createdAt: now,
+      updatedAt: now
+    };
+    state.tasks.push(task);
+    await getRepository().save(state);
+    return task;
+  }
+
+  async function updateTask(options) {
+    const input = options || {};
+    const state = await getRepository().load();
+    const task = state.tasks.find((item) => item.taskId === input.taskId);
+    if (!task) throw new Error('TASK_NOT_FOUND');
+    if (input.title !== undefined) {
+      const title = String(input.title || '').trim();
+      if (!title || title.length > 24) throw new Error('INVALID_TASK_TITLE');
+      task.title = title;
+    }
+    if (input.icon !== undefined) task.icon = input.icon || '⭐';
+    if (input.enabled !== undefined) task.enabled = Boolean(input.enabled);
+    if (input.applicableChildIds !== undefined) {
+      if (!Array.isArray(input.applicableChildIds)) throw new Error('INVALID_TASK_SCOPE');
+      const allowed = state.children.map((child) => child.childId);
+      task.applicableChildIds = input.applicableChildIds.filter((id) => allowed.indexOf(id) >= 0);
+    }
+    task.updatedAt = new Date().toISOString();
+    await getRepository().save(state);
+    return task;
+  }
+
+  async function reorderTasks(taskIds) {
+    if (!Array.isArray(taskIds) || new Set(taskIds).size !== taskIds.length) {
+      throw new Error('INVALID_TASK_ORDER');
+    }
+    const state = await getRepository().load();
+    const currentIds = state.tasks.map((task) => task.taskId);
+    if (taskIds.length !== currentIds.length || currentIds.some((id) => taskIds.indexOf(id) < 0)) {
+      throw new Error('INVALID_TASK_ORDER');
+    }
+    const now = new Date().toISOString();
+    state.tasks.forEach((task) => {
+      task.sort = taskIds.indexOf(task.taskId) + 1;
+      task.updatedAt = now;
+    });
+    await getRepository().save(state);
+    return state.tasks.slice().sort((a, b) => a.sort - b.sort);
+  }
+
   async function exportBackup() { return getRepository().exportBackup(); }
   async function importBackup(payload) { return getRepository().importBackup(payload); }
 
-  return { bootstrap, getDashboard, checkInTask, updateChildProfile, updateFamilySettings, exportBackup, importBackup };
+  return {
+    bootstrap, getDashboard, checkInTask, updateChildProfile, updateFamilySettings,
+    createTask, updateTask, reorderTasks, exportBackup, importBackup
+  };
 }
 
 const service = createService(() => repositoryFactory.getRepository());

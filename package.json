@@ -1,10 +1,10 @@
 {
   "name": "qmytodo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Local-first QMyToDo WeChat mini program",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check shared/domain/check-in.js && node --check shared/domain/points.js && node --check miniprogram/utils/date.js && node --check miniprogram/utils/points.js && node --check miniprogram/app.js && node --check miniprogram/config/index.js && node --check miniprogram/repositories/repository-contract.js && node --check miniprogram/repositories/local-repository.js && node --check miniprogram/repositories/index.js && node --check miniprogram/services/api.js && node --check miniprogram/pages/home/index.js && node --check miniprogram/pages/child-settings/index.js && node --check miniprogram/pages/family-settings/index.js"
+    "check": "node --check shared/domain/check-in.js && node --check shared/domain/points.js && node --check miniprogram/utils/date.js && node --check miniprogram/utils/points.js && node --check miniprogram/app.js && node --check miniprogram/config/index.js && node --check miniprogram/repositories/repository-contract.js && node --check miniprogram/repositories/local-repository.js && node --check miniprogram/repositories/index.js && node --check miniprogram/services/api.js && node --check miniprogram/pages/home/index.js && node --check miniprogram/pages/child-settings/index.js && node --check miniprogram/pages/family-settings/index.js && node --check miniprogram/pages/task-settings/index.js"
   }
 }
