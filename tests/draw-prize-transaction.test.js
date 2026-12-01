@@ -59,7 +59,7 @@ function createSeed(options) {
       }
     },
     prizes: {
-      prize-1: {
+      'prize-1': {
         prizeId: 'prize-1',
         familyId: 'family-1',
         name: '神秘礼物',
