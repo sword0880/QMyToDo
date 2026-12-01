@@ -1,7 +1,9 @@
 function getPointSummary(options) {
   const settings = options || {};
   const pointMode = settings.pointMode || 'cumulative';
-  const threshold = pointMode === 'daily' ? 7 : 10;
+  const defaultThreshold = pointMode === 'daily' ? 7 : 10;
+  const configuredThreshold = Number(settings.threshold);
+  const threshold = Number.isInteger(configuredThreshold) && configuredThreshold > 0 ? configuredThreshold : defaultThreshold;
   const points = Math.max(0, Number(
     pointMode === 'daily'
       ? settings.dailyPoints || 0

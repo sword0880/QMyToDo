@@ -17,6 +17,12 @@ const DEFAULT_TASKS = [
   ['sleep', '按时睡觉', '🌙']
 ];
 
+const DEFAULT_PRIZES = [
+  ['starter_game_time', '额外游戏时间 15 分钟', '🎮', 3, -1],
+  ['starter_dessert', '周末甜品一份', '🍰', 2, 10],
+  ['starter_surprise', '神秘小礼物', '🎁', 1, 5]
+];
+
 function hash(value) {
   return crypto.createHash('sha256').update(value).digest('hex').slice(0, 24);
 }
@@ -65,6 +71,8 @@ exports.main = async () => {
             pointBalance: 0,
             dailyPointDate: '',
             dailyPointBalance: 0,
+            dailyDrawDate: '',
+            dailyDrawCount: 0,
             createdAt: new Date()
           }
         });
@@ -102,16 +110,51 @@ exports.main = async () => {
 
     const settingsRef = db.collection('family_settings').doc(familyId);
     const settingsResult = await settingsRef.get();
-    let familySettings = settingsResult.data;
-    if (!familySettings) {
-      familySettings = {
-        familyId,
-        pointMode: 'cumulative',
-        drawStyle: 'chest',
-        timezone: family.timezone || 'Asia/Shanghai',
-        createdAt: new Date()
-      };
+    const existingSettings = settingsResult.data || {};
+    const familySettings = Object.assign({
+      familyId,
+      pointMode: 'cumulative',
+      drawStyle: 'chest',
+      timezone: family.timezone || 'Asia/Shanghai',
+      cumulativeDrawCost: 10,
+      dailyDrawCost: 7,
+      dailyDrawLimit: 1,
+      createdAt: new Date()
+    }, existingSettings);
+    const settingsPatch = {};
+    ['drawStyle', 'timezone', 'cumulativeDrawCost', 'dailyDrawCost', 'dailyDrawLimit', 'pointMode']
+      .forEach((key) => {
+        if (existingSettings[key] === undefined || existingSettings[key] === null) {
+          settingsPatch[key] = familySettings[key];
+        }
+      });
+    if (!settingsResult.data) {
       await settingsRef.set({ data: familySettings });
+    } else if (Object.keys(settingsPatch).length) {
+      await settingsRef.update({ data: settingsPatch });
+    }
+
+    const prizeResult = await db.collection('prizes').where({ familyId }).limit(1).get();
+    if (!(prizeResult.data || []).length) {
+      for (let index = 0; index < DEFAULT_PRIZES.length; index += 1) {
+        const item = DEFAULT_PRIZES[index];
+        const prizeId = familyId + '_prize_' + item[0];
+        await db.collection('prizes').doc(prizeId).set({
+          data: {
+            prizeId,
+            familyId,
+            name: item[1],
+            icon: item[2],
+            description: '',
+            weight: item[3],
+            stock: item[4],
+            enabled: true,
+            sort: index + 1,
+            createdAt: new Date(),
+            updatedAt: new Date()
+          }
+        });
+      }
     }
 
     const refreshedChildren = await db.collection('children')

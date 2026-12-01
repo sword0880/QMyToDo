@@ -1,0 +1,58 @@
+.hero-card {
+  padding: 30rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(135deg, #E3F4FF, #F0F9E9);
+  margin-bottom: 22rpx;
+}
+.hero-title { color: #42647D; font-size: 34rpx; font-weight: 800; }
+.hero-subtitle { color: #829BAE; font-size: 22rpx; margin-top: 8rpx; }
+.point-summary { display: flex; justify-content: space-between; align-items: center; margin-top: 28rpx; }
+.point-number { color: #D79A3E; font-size: 44rpx; font-weight: 800; }
+.point-caption { color: #9A9F9B; font-size: 21rpx; margin-top: 3rpx; }
+.cost-badge { color: #A57A37; background: rgba(255,255,255,.75); padding: 12rpx 18rpx; border-radius: 24rpx; font-size: 21rpx; }
+.hint { color: #678C78; font-size: 23rpx; margin-top: 22rpx; text-align: center; }
+.draw-card { text-align: center; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; }
+.section-title { color: #47637A; font-size: 28rpx; font-weight: 800; }
+.style-note, .history-count { color: #A0AFBC; font-size: 20rpx; }
+.chest-scene { height: 340rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+.chest-emoji { font-size: 150rpx; line-height: 1.3; transition: transform .35s ease; }
+.chest-opening .chest-emoji { transform: scale(1.18) rotate(-8deg); }
+.chest-glow { position: absolute; top: 45rpx; color: #E9B85C; font-size: 54rpx; }
+.chest-caption, .wheel-caption { color: #9AAAB8; font-size: 22rpx; margin-top: 10rpx; }
+.wheel-scene { height: 390rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+.wheel-pointer { position: absolute; z-index: 2; top: 3rpx; color: #E5A94F; font-size: 42rpx; text-shadow: 0 3rpx 5rpx rgba(0,0,0,.1); }
+.wheel {
+  width: 300rpx;
+  height: 300rpx;
+  border-radius: 50%;
+  border: 12rpx solid #FFFFFF;
+  box-shadow: 0 10rpx 28rpx rgba(83,125,159,.16);
+  background: conic-gradient(#F7D98D 0deg 45deg, #BDE7D0 45deg 90deg, #C9DDF8 90deg 135deg, #F5C9D4 135deg 180deg, #E2D4F7 180deg 225deg, #F7D98D 225deg 270deg, #BDE7D0 270deg 315deg, #C9DDF8 315deg 360deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 2.2s cubic-bezier(.12,.72,.16,1);
+}
+.wheel-spinning { transition-duration: 2.2s; }
+.wheel-center { width: 112rpx; height: 112rpx; border-radius: 50%; background: #FFFFFF; color: #66849A; display: flex; align-items: center; justify-content: center; font-size: 23rpx; font-weight: 800; line-height: 1.35; box-shadow: 0 3rpx 12rpx rgba(0,0,0,.1); }
+.draw-button, .primary-button { margin-top: 20rpx; background: #82CBA6; color: #FFFFFF; border-radius: 42rpx; font-size: 27rpx; font-weight: 800; }
+.draw-button[disabled] { background: #D5E2DC; color: #82978D; }
+.disabled-hint { color: #A0AFBC; font-size: 21rpx; margin-top: 12rpx; }
+.result-card { text-align: center; border-radius: 28rpx; padding: 28rpx; margin-bottom: 22rpx; background: linear-gradient(135deg, #FFF5D9, #FFF0E8); box-shadow: 0 8rpx 24rpx rgba(203,159,82,.1); }
+.result-kicker { color: #B38B48; font-size: 22rpx; }
+.result-icon { font-size: 80rpx; margin-top: 8rpx; }
+.result-title { color: #9A855C; font-size: 22rpx; margin-top: 8rpx; }
+.result-prize { color: #B47B2D; font-size: 34rpx; font-weight: 800; margin-top: 8rpx; }
+.result-description, .result-cost { color: #A79573; font-size: 21rpx; margin-top: 10rpx; }
+.prize-card, .history-card { margin-top: 22rpx; }
+.management-link { color: #5B9B7A; font-size: 22rpx; padding: 8rpx 0 8rpx 16rpx; }
+.prize-row, .history-row { display: flex; align-items: center; padding: 18rpx 0; border-bottom: 1rpx solid #F0F3F6; }
+.prize-row:last-child, .history-row:last-child { border-bottom: 0; }
+.prize-icon, .history-icon { width: 64rpx; font-size: 42rpx; }
+.prize-copy, .history-copy { flex: 1; min-width: 0; }
+.prize-name, .history-prize { color: #526B80; font-size: 25rpx; font-weight: 700; }
+.prize-description, .history-meta { color: #A0AFBC; font-size: 20rpx; margin-top: 6rpx; }
+.prize-stock, .history-cost { color: #A78955; font-size: 20rpx; white-space: nowrap; }
+.empty-state { color: #A0AFBC; font-size: 22rpx; text-align: center; padding: 32rpx 10rpx; }
+.loading-card, .error-card { text-align: center; padding: 48rpx 28rpx; color: #8297A9; }

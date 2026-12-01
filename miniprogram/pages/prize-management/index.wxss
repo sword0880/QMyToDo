@@ -1,0 +1,28 @@
+.settings-card, .form-card, .list-card { margin-bottom: 22rpx; }
+.setting-label, .field-label { color: #7F93A5; font-size: 22rpx; margin: 20rpx 0 10rpx; }
+.style-options { display: flex; gap: 16rpx; margin-top: 18rpx; }
+.style-option { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10rpx; border: 2rpx solid #E9EFF4; border-radius: 20rpx; padding: 18rpx 8rpx; color: #758A9B; font-size: 23rpx; }
+.style-option.selected { border-color: #82CBA6; background: #EFFAF3; color: #4D9873; font-weight: 800; }
+.style-icon { font-size: 36rpx; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; border-bottom: 1rpx solid #F0F3F6; padding: 10rpx 0; }
+.setting-row .setting-label { flex: 1; margin: 12rpx 0; }
+.setting-input { width: 120rpx; padding: 12rpx; text-align: right; color: #506A80; background: #F7FAFC; border-radius: 12rpx; font-size: 24rpx; }
+.save-settings, .save-prize { background: #82CBA6; color: #FFFFFF; font-size: 24rpx; margin-top: 20rpx; }
+.field-input { background: #F7FAFC; border-radius: 14rpx; padding: 18rpx; color: #506A80; font-size: 25rpx; }
+.icon-input { font-size: 30rpx; }
+.form-grid { display: flex; gap: 18rpx; }
+.form-grid-item { flex: 1; min-width: 0; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; color: #6E8395; font-size: 23rpx; margin-top: 18rpx; }
+.form-actions { display: flex; gap: 16rpx; }
+.form-actions button { flex: 1; }
+.reset-prize { background: #EEF3F7; color: #71879A; font-size: 24rpx; margin-top: 20rpx; }
+.prize-item { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #F0F3F6; }
+.prize-item:last-child { border-bottom: 0; }
+.prize-icon { width: 64rpx; font-size: 42rpx; }
+.prize-detail { flex: 1; min-width: 0; }
+.prize-name { color: #4E687F; font-size: 25rpx; font-weight: 700; }
+.prize-meta, .prize-status { color: #9EADBA; font-size: 20rpx; margin-top: 5rpx; }
+.prize-actions { display: flex; flex-direction: column; gap: 8rpx; text-align: right; padding-left: 10rpx; }
+.action-link { color: #5A9A79; font-size: 21rpx; }
+.action-link.danger { color: #C78B85; }
+.empty-state { color: #A0AFBC; text-align: center; font-size: 22rpx; padding: 30rpx 0; }

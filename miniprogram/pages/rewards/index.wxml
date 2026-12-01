@@ -1,0 +1,88 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="card loading-card">正在准备惊喜…</view>
+  <view wx:elif="{{errorMessage}}" class="card error-card">
+    <view>{{errorMessage}}</view>
+    <button class="primary-button" bindtap="loadRewards">重新加载</button>
+  </view>
+
+  <block wx:elif="{{child}}">
+    <view class="hero-card">
+      <view class="hero-title">{{child.nickname}} 的惊喜时间</view>
+      <view class="hero-subtitle">每一份努力，都值得一份小惊喜 ✨</view>
+      <view class="point-summary">
+        <view>
+          <view class="point-number">{{points.points}} 分</view>
+          <view class="point-caption">当前可用积分</view>
+        </view>
+        <view class="cost-badge">本次消耗 {{drawEligibility.pointCost}} 分</view>
+      </view>
+      <view class="hint">{{drawHint}}</view>
+    </view>
+
+    <view class="card draw-card">
+      <view class="section-heading">
+        <view class="section-title">{{drawStyleLabel}}</view>
+        <view class="style-note">由家长配置抽奖方式</view>
+      </view>
+
+      <view wx:if="{{drawStyle === 'chest'}}" class="chest-scene {{chestOpening ? 'chest-opening' : ''}}">
+        <view class="chest-glow">✨</view>
+        <view class="chest-emoji">{{chestOpening ? '🎉' : '🎁'}}</view>
+        <view class="chest-caption">{{chestOpening ? '惊喜正在打开…' : '里面藏着什么呢？'}}</view>
+      </view>
+      <view wx:else class="wheel-scene">
+        <view class="wheel-pointer">▼</view>
+        <view class="wheel {{isDrawing ? 'wheel-spinning' : ''}}" style="transform: rotate({{wheelRotation}}deg);">
+          <view class="wheel-center">幸运<br/>转盘</view>
+        </view>
+        <view class="wheel-caption">转一转，看看今天的好运气！</view>
+      </view>
+
+      <button class="draw-button" bindtap="onDraw" disabled="{{!canDraw || isDrawing}}">
+        {{isDrawing ? '正在抽取惊喜…' : drawButtonLabel}}
+      </button>
+      <view wx:if="{{!canDraw}}" class="disabled-hint">{{drawHint}}</view>
+    </view>
+
+    <view wx:if="{{drawResult}}" class="result-card">
+      <view class="result-kicker">{{drawResult.drawStyle === 'wheel' ? '转盘结果' : '宝箱结果'}}</view>
+      <view class="result-icon">{{drawResult.prizeIcon}}</view>
+      <view class="result-title">恭喜获得</view>
+      <view class="result-prize">{{drawResult.prizeName}}</view>
+      <view wx:if="{{drawResult.prizeDescription}}" class="result-description">{{drawResult.prizeDescription}}</view>
+      <view class="result-cost">已扣除 {{drawResult.pointCost}} 分</view>
+    </view>
+
+    <view class="card prize-card">
+      <view class="section-heading">
+        <view class="section-title">奖品池</view>
+        <view wx:if="{{canManagePrizes}}" class="management-link" bindtap="onOpenPrizeManagement">奖品管理 ›</view>
+      </view>
+      <view wx:if="{{prizes.length === 0}}" class="empty-state">还没有可抽取的奖品，请家长先添加</view>
+      <view wx:for="{{prizes}}" wx:key="prizeId" class="prize-row">
+        <view class="prize-icon">{{item.icon}}</view>
+        <view class="prize-copy">
+          <view class="prize-name">{{item.name}}</view>
+          <view class="prize-description">{{item.description || '努力完成任务，赢取这份奖励'}}</view>
+        </view>
+        <view class="prize-stock">{{item.stock === -1 ? '不限量' : '剩余 ' + item.stock}}</view>
+      </view>
+    </view>
+
+    <view class="card history-card">
+      <view class="section-heading">
+        <view class="section-title">最近抽奖记录</view>
+        <view class="history-count">{{drawRecords.length}} 条</view>
+      </view>
+      <view wx:if="{{drawRecords.length === 0}}" class="empty-state">还没有抽奖记录，完成任务来赢取第一份惊喜吧</view>
+      <view wx:for="{{drawRecords}}" wx:key="drawId" class="history-row">
+        <view class="history-icon">{{item.prizeIcon}}</view>
+        <view class="history-copy">
+          <view class="history-prize">{{item.prizeName}}</view>
+          <view class="history-meta">{{item.businessDate}} · {{item.drawStyle === 'wheel' ? '幸运转盘' : '神秘宝箱'}}</view>
+        </view>
+        <view class="history-cost">-{{item.pointCost}} 分</view>
+      </view>
+    </view>
+  </block>
+</view>

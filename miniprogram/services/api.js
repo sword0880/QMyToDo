@@ -33,6 +33,21 @@ function checkInTask(options) {
   return callCloudFunction('checkInTask', options);
 }
 
+function getRewards(childId) {
+  if (!config.useCloud) return demoStore.getRewards(childId);
+  return callCloudFunction('getRewards', { childId });
+}
+
+function managePrizes(options) {
+  if (!config.useCloud) return demoStore.managePrizes(options);
+  return callCloudFunction('managePrizes', options);
+}
+
+function drawPrize(options) {
+  if (!config.useCloud) return demoStore.drawPrize(options);
+  return callCloudFunction('drawPrize', options);
+}
+
 function updateChildProfile(options) {
   if (!config.useCloud) return demoStore.updateChildProfile(options);
   return callCloudFunction('updateChildProfile', options);
@@ -42,5 +57,8 @@ module.exports = {
   bootstrap,
   getDashboard,
   checkInTask,
+  getRewards,
+  managePrizes,
+  drawPrize,
   updateChildProfile
 };

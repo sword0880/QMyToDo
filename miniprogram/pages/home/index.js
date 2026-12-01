@@ -141,6 +141,13 @@ Page({
     });
   },
 
+  onOpenRewards() {
+    if (!this.data.activeChildId) return;
+    wx.navigateTo({
+      url: '/pages/rewards/index?childId=' + this.data.activeChildId
+    });
+  },
+
   onPullDownRefresh() {
     const childId = this.data.activeChildId;
     if (childId) {
@@ -160,7 +167,6 @@ Page({
       CHECK_IN_FORBIDDEN: '当前打卡模式不允许此身份操作',
       TASK_NOT_AVAILABLE: '任务不存在或已停用',
       TASK_NOT_ASSIGNED_TO_CHILD: '这项任务不属于当前孩子',
-      CHECK_IN_FORBIDDEN: '当前打卡模式不允许此身份操作',
       CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式',
       INVALID_NICKNAME: '昵称请填写 1 到 12 个字符',
       INVALID_AVATAR: '请选择有效头像'
