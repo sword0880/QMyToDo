@@ -44,8 +44,24 @@ function managePrizes(options) {
 }
 
 function drawPrize(options) {
-  if (!config.useCloud) return demoStore.drawPrize(options);
-  return callCloudFunction('drawPrize', options);
+  const childId = String(options && options.childId || '').trim();
+  const requestId = String(options && options.requestId || '').trim();
+  if (!childId || !requestId || requestId.length > 80 || !/^[A-Za-z0-9._:-]+$/.test(requestId)) {
+    return Promise.reject(new Error('INVALID_DRAW_REQUEST'));
+  }
+
+  const request = { childId, requestId };
+  const result = !config.useCloud
+    ? demoStore.drawPrize(request)
+    : callCloudFunction('drawPrize', request);
+
+  return result.then((response) => {
+    const record = response && response.record;
+    if (!record || record.childId !== childId || record.requestId !== requestId) {
+      throw new Error('INVALID_DRAW_RESPONSE');
+    }
+    return response;
+  });
 }
 
 function updateChildProfile(options) {

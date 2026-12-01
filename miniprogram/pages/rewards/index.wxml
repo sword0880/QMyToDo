@@ -32,7 +32,7 @@
       </view>
       <view wx:else class="wheel-scene">
         <view class="wheel-pointer">▼</view>
-        <view class="wheel {{isDrawing ? 'wheel-spinning' : ''}}" style="transform: rotate({{wheelRotation}}deg);">
+        <view class="wheel {{isDrawing ? 'wheel-spinning' : ''}}" style="transform: rotate({{wheelRotation}}deg); background: {{wheelBackground}};">
           <view class="wheel-center">幸运<br/>转盘</view>
         </view>
         <view class="wheel-caption">转一转，看看今天的好运气！</view>
