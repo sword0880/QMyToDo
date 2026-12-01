@@ -1,6 +1,6 @@
 # QMyToDo 产品需求说明书
 
-> 版本：V1.5
+> 版本：V1.6
 > 状态：第一阶段本地存储；CloudBase 第二阶段（已确认项与技术待决项分开管理）
 > 日期：2026-12-01
 
@@ -66,7 +66,7 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 - 家长可查看任务记录；管理纠错必须保留原记录、调整流水、操作者、时间和原因，不允许静默修改。
 
 ### 2.6 两种积分模式
-家长可配置家庭积分规则，首版默认累计积分模式。两个孩子拥有各自独立积分账户。
+家长可配置家庭积分规则，首版默认累计积分模式。两个孩子拥有各自独立积分账户。第一阶段实现默认策略：积分模式选择次日 Asia/Shanghai 零点生效，可在生效前取消；不重置累计未消费余额，当日可用积分为同日未消费部分，两模式共用余额以避免重复消费。待家长实际使用验收此策略。
 
 **累计积分模式**
 - 每完成一项事项增加 1 分。
@@ -107,10 +107,12 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 
 - 事项可以适用于一个孩子或两个孩子。
 - 每个孩子每天生成独立的任务完成状态。
-- 修改事项不能覆盖历史任务快照。
+- 支持每天重复或自选每周星期（周一至周日），生效日期及孩子范围在打卡命令中强制校验；软删除或停用不删除历史。
+- 修改事项不能覆盖历史任务快照：新增完成记录保存名称、图标、1 分、当时孩子范围、生效日和重复规则；旧版本缺失快照使用现有任务信息补录并标记为旧版推定快照。
 - 同一事项、同一孩子、同一业务日期只允许一次有效完成。
 - 网络失败时明确提示未确认，不得乐观增加积分。
-- 孩子是否可自行撤销勾选尚未确认；首版建议只允许家长通过纠错流程处理。
+- 第一阶段只有本机家长可撤销；不能直接删除记录。冲正追加独立原因、操作者、时间及 -1 分流水；余额不足拒绝，已发放奖品不收回。对历史日期冲正减少累计余额，原则上不扣今日新获得积分，但今日可用积分不得超过累计剩余余额。今日已冲正的事项如仍符合配置，可重新打卡（独立尝试 ID、同日最多一个有效完成）；原请求 ID 重试不重复记分。
+- 家长可按真实纠错需要手工调整 -100 至 +100 的非零整数积分，理由必填，负余额拒绝；调整发生日计入当日余额，保留独立审计和幂等流水。
 
 ## 5. 积分与抽奖规则
 
@@ -174,10 +176,11 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 | families | familyId、ownerOpenId、timezone、createdAt |
 | children | childId、familyId、nickname、avatarId、checkInMode、pointBalance、dailyPointDate、dailyPointBalance、dailyDrawDate、dailyDrawCount |
 | child_bindings | bindingId、childId、openid、status、authorizedBy、createdAt、revokedAt |
-| task_templates | taskId、familyId、title、icon、enabled、sort、applicableChildIds |
-| daily_completions | completionId、familyId、childId、taskId、businessDate、actorId、actorType、source、completedAt、requestId |
+| task_templates | taskId、familyId、title、icon、enabled、sort、applicableChildIds、effectiveFrom、repeat、weekdays、deletedAt |
+| daily_completions | completionId、familyId、childId、taskId、taskSnapshot、businessDate、actorId、actorType、source、completedAt、requestId |
+| corrections | correctionId、familyId、childId、kind、completionId（冲正时）、originalBusinessDate、delta、reason、actorId、actorType、requestId、businessDate、createdAt |
 | point_ledger | ledgerId、familyId、childId、delta、sourceType、sourceId、actorId、actorType、businessDate、createdAt |
-| family_settings | familyId、pointMode、drawStyle、timezone、cumulativeDrawCost、dailyDrawCost、dailyDrawLimit、effectiveAt |
+| family_settings | familyId、pointMode、drawStyle、timezone、cumulativeDrawCost、dailyDrawCost、dailyDrawLimit、pendingPointMode（目标模式及生效日） |
 | prizes | prizeId、familyId、name、icon、description、weight、stock（-1 表示不限量）、enabled、sort、deletedAt |
 | draw_records | drawId、familyId、childId、prizeId、prizeName、prizeIcon、drawStyle、pointMode、pointCost、businessDate、requestId、actorId、actorType、ruleSnapshot、createdAt |
 | operation_logs | operatorId、action、reason、before、after、createdAt |
@@ -243,8 +246,8 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 | D-06 | 每日模式抽奖次数 | 当前默认每日 1 次；奖品管理页可配置 1–10 次 |
 | D-07 | 每日模式超过 7 分 | 超出部分继续累计；是否能再次抽取由每日次数上限决定 |
 | D-08 | 每日未使用资格 | 当前按家庭业务日期计算，跨日后当日积分与次数不结转 |
-| D-09 | 模式切换生效时间 | 建议次日生效（待确认） |
-| D-10 | 孩子能否撤销打卡 | 建议不允许自行撤销，家长纠错 |
+| D-09 | 模式切换生效时间 | 第一阶段已采用次日零点生效的保守默认策略；真机/实际使用待验收 |
+| D-10 | 孩子能否撤销打卡 | 第一阶段仅家长纠错；孩子自主撤销第二阶段再决定 |
 | D-11 | 奖品权重/概率 | 已实现正整数权重抽样；中奖概率按各奖品权重占比计算 |
 | D-12 | 奖品库存为零 | 已实现库存为 0 自动排除；-1 表示不限库存 |
 | D-13 | 首版真实部署 | 需要正式小程序 AppID；CloudBase 环境第二阶段配置 |
@@ -288,6 +291,11 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 | AT-31 | 无效备份、取消或空间不足 | 不覆盖当前家庭快照，不静默清空 |
 | AT-32 | 首版断网 | 本地业务正常运行，无云函数调用 |
 | AT-33 | 第二阶段迁移失败 | 不发布或切换云家庭，本机数据保留；成功后只使用唯一云事实源 |
+| AT-34 | 配置孩子范围、生效日期、星期与启停 | 首页和打卡命令同时遵守规则，软删除保留原任务快照 |
+| AT-35 | 模式切换及取消 | 次日零点生效，生效前可取消，不重复消费或清空累计余额 |
+| AT-36 | 家长冲正及重新打卡 | 追加审计记录和负向流水，同一原记录只撤销一次，新尝试不复用原 ID；累计余额不为负 |
+| AT-37 | 全部历史 | 按孩子、类别、日期筛选分页，无固定 20 条截断；纠错/抽奖事实不删除 |
+| AT-38 | 指针异常人工恢复 | 不自动猜测候选，验证外部备份或候选，明确选择后先保全原文件再提交 |
 
 ## 14. 变更纪律
 

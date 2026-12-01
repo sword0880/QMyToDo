@@ -57,7 +57,7 @@ test('legacy local store upgrades without clearing history or changing existing 
   h.records.set(STORAGE_KEY, legacy);
   await h.repository.bootstrap();
   const migrated = h.snapshot();
-  assert.equal(migrated.schemaVersion, 1);
+  assert.equal(migrated.schemaVersion, 2);
   assert.equal(migrated.familyId, legacy.familyId);
   assert.deepEqual(migrated.children, legacy.children);
   assert.deepEqual(migrated.drawRecords, legacy.drawRecords);
@@ -170,7 +170,7 @@ test('corrupt JSON, unsupported format/schema and inconsistent records cannot ov
   malformed.version = 1;
   malformed.data.schemaVersion = 9;
   assert.throws(() => h.backup.restoreBackup(JSON.stringify(malformed)), /UNSUPPORTED_DATA_VERSION/);
-  malformed.data.schemaVersion = 1;
+  malformed.data.schemaVersion = 2;
   malformed.data.children[0].pointBalance++;
   assert.throws(() => h.backup.restoreBackup(JSON.stringify(malformed)), /INVALID_LOCAL_DATA/);
   malformed.data.children[0].pointBalance--;

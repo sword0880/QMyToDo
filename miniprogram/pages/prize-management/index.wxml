@@ -1,5 +1,16 @@
 <view class="page">
   <view class="card settings-card">
+    <view class="section-title">家庭积分模式</view>
+    <view class="setting-label">当前：{{pointMode === 'daily' ? '每日积分' : '累计积分'}}</view>
+    <view wx:if="{{pendingPointMode}}" class="setting-label">{{pendingPointMode.effectiveDate}} 零点切换至{{pendingPointMode.pointMode === 'daily' ? '每日积分' : '累计积分'}}</view>
+    <view class="style-options">
+      <view class="style-option {{selectedPointMode === 'cumulative' ? 'selected' : ''}}" data-mode="cumulative" bindtap="onSelectPointMode">累计积分</view>
+      <view class="style-option {{selectedPointMode === 'daily' ? 'selected' : ''}}" data-mode="daily" bindtap="onSelectPointMode">每日积分</view>
+    </view>
+    <view class="setting-label">次日零点生效，不清空未消费累计积分；选择当前模式可取消待生效切换。</view>
+    <button class="save-settings" bindtap="onSavePointMode" disabled="{{saving || loading}}">保存积分模式</button>
+  </view>
+  <view class="card settings-card">
     <view class="section-title">抽奖规则与形式</view>
     <view class="setting-label">抽奖形式</view>
     <view class="style-options">
@@ -72,6 +83,8 @@
         <view class="prize-status">{{item.enabled ? '参与抽奖' : '已停用'}}</view>
       </view>
       <view class="prize-actions">
+        <text wx:if="{{index > 0}}" class="action-link" data-prize-id="{{item.prizeId}}" data-direction="-1" bindtap="onMovePrize">上移</text>
+        <text wx:if="{{index < prizes.length - 1}}" class="action-link" data-prize-id="{{item.prizeId}}" data-direction="1" bindtap="onMovePrize">下移</text>
         <text class="action-link" data-prize-id="{{item.prizeId}}" bindtap="onEditPrize">编辑</text>
         <text class="action-link" data-prize-id="{{item.prizeId}}" bindtap="onTogglePrize">{{item.enabled ? '停用' : '启用'}}</text>
         <text class="action-link danger" data-prize-id="{{item.prizeId}}" bindtap="onDeletePrize">删除</text>

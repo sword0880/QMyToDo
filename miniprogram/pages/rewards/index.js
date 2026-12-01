@@ -5,10 +5,6 @@ const {
   isValidDrawRequestId
 } = require('../../domain/draw');
 
-function wait(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 function makeRequestId() {
   return 'draw-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000);
 }
@@ -47,6 +43,7 @@ Page({
   },
 
   async loadRewards() {
+    const token = (this._loadToken || 0) + 1; this._loadToken = token;
     this.setData({ loading: true, errorMessage: '' });
     try {
       const bootstrap = await api.bootstrap();
@@ -57,6 +54,7 @@ Page({
       this.childId = child.childId;
 
       const result = await api.getRewards(child.childId);
+      if (this._destroyed || token !== this._loadToken) return;
       const style = result.familySettings && result.familySettings.drawStyle === 'wheel' ? 'wheel' : 'chest';
       const eligibility = result.drawEligibility || { canDraw: false, pointCost: 10, remainingPoints: 10 };
       const prizes = result.prizes || [];
@@ -95,7 +93,7 @@ Page({
         canDraw: !!eligibility.canDraw,
         wheelBackground: wheel.background,
         wheelSegments: wheel.segments,
-        drawResult: recoveredRecord || this.data.drawResult,
+        drawResult: recoveredRecord || (this.data.drawResult && this.data.drawResult.childId === child.childId ? this.data.drawResult : null),
         errorMessage: ''
       });
     } catch (error) {
@@ -106,8 +104,23 @@ Page({
     }
   },
 
+  waitAnimation(duration) {
+    return new Promise((resolve) => {
+      const finish = () => { clearTimeout(timer); this._finishAnimation = null; resolve(); };
+      const timer = setTimeout(finish, duration);
+      this._finishAnimation = finish;
+    });
+  },
+
+  onSkipAnimation() { if (this._finishAnimation) this._finishAnimation(); },
+  onUnload() { this._destroyed = true; if (this._finishAnimation) this._finishAnimation(); },
+
+  onOpenHistory() {
+    if (!this._drawInFlight && this.data.childId) wx.navigateTo({ url: '/pages/history/index?kind=draws&childId=' + this.data.childId });
+  },
+
   async onDraw() {
-    if (this._drawInFlight || this.data.isDrawing || !this.data.canDraw || !this.data.childId) return;
+    if (this._drawInFlight || this.data.loading || this.data.isDrawing || !this.data.canDraw || !this.data.childId) return;
     this._drawInFlight = true;
 
     const storageKey = this._pendingStorageKey || 'qmytodo.pendingDraw.' + this.data.childId;
@@ -132,6 +145,7 @@ Page({
       const record = result && result.record;
       if (!record) throw new Error('INVALID_DRAW_RESPONSE');
 
+      if (this._destroyed) return;
       const style = record.drawStyle === 'wheel' ? 'wheel' : 'chest';
       if (style === 'wheel') {
         let targetRotation = getWheelTargetRotation(
@@ -139,11 +153,9 @@ Page({
           record.prizeId,
           this.data.wheelSegments
         );
-        if (targetRotation === null) {
-          // The prize pool may have changed after the page was loaded. Keep the
-          // confirmed server result, but do not fabricate a segment mapping.
-          targetRotation = this.data.wheelRotation + 1800;
-        }
+        // Only animate if the committed prize is mapped to a displayed segment.
+        const canAnimate = targetRotation !== null;
+        if (!canAnimate) targetRotation = this.data.wheelRotation;
         this.setData({
           drawStyle: style,
           drawStyleLabel: '幸运大转盘',
@@ -151,7 +163,7 @@ Page({
           wheelRotation: targetRotation,
           chestOpening: false
         });
-        await wait(2300);
+        if (canAnimate) await this.waitAnimation(2300);
       } else {
         this.setData({
           drawStyle: style,
@@ -159,11 +171,12 @@ Page({
           drawButtonLabel: '开启宝箱',
           chestOpening: true
         });
-        await wait(1800);
+        await this.waitAnimation(1800);
       }
 
       // Clear the pending key only after the server has returned a valid,
       // persisted record. If the response is lost, retrying reuses this key.
+      if (this._destroyed) return;
       wx.removeStorageSync(storageKey);
       this.setData({
         isDrawing: false,
@@ -172,6 +185,7 @@ Page({
       });
       await this.loadRewards();
     } catch (error) {
+      if (this._destroyed) return;
       const code = error && error.message ? error.message : String(error || '');
       if ([
         'INSUFFICIENT_POINTS',
@@ -194,11 +208,12 @@ Page({
   },
 
   onPullDownRefresh() {
+    if (this._drawInFlight) { wx.stopPullDownRefresh(); return; }
     this.loadRewards().finally(() => wx.stopPullDownRefresh());
   },
 
   onOpenPrizeManagement() {
-    if (!this.data.canManagePrizes) return;
+    if (!this.data.canManagePrizes || this._drawInFlight) return;
     wx.navigateTo({
       url: '/pages/prize-management/index?childId=' + this.data.childId
     });

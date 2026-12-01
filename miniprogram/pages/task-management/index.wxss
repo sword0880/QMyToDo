@@ -1,0 +1,17 @@
+.label { margin: 24rpx 0 10rpx; color:#526b81; font-weight:600; }
+.field { background:#f3f7fb; border-radius:16rpx; padding:20rpx; min-height:38rpx; }
+.chips { display:flex; flex-wrap:wrap; gap:14rpx; margin:10rpx 0; }
+.chip { border:2rpx solid #dce7ef; padding:14rpx 24rpx; border-radius:40rpx; color:#526b81; }
+.chip.active { background:#dbf3e8; color:#286b4e; border-color:#79c7a4; font-weight:700; }
+.day { padding:12rpx 20rpx; }
+.switch-row, .actions { display:flex; align-items:center; gap:16rpx; margin-top:24rpx; }
+.switch-row { justify-content:space-between; }
+.actions button { flex:1; }
+.secondary { background:#edf4fb; color:#426783; }
+.tip { color:#768ba0; margin-top:8rpx; font-size:24rpx; line-height:1.55; }
+.list-row { border-bottom:1rpx solid #edf2f6; padding:24rpx 0; }
+.list-row:last-child { border-bottom:none; }
+.name { font-size:30rpx; font-weight:700; }
+.row-actions { display:flex; flex-wrap:wrap; gap:10rpx; margin-top:16rpx; }
+.row-actions button { margin:0; background:#eff6fb; color:#436785; }
+.row-actions .danger { color:#a74242; }

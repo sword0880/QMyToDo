@@ -1,9 +1,21 @@
 <view class="page">
   <view class="card">
     <view class="section-title">💾 本地数据备份</view>
+    <view class="description">{{healthLabel}}</view>
+    <button class="secondary-button" disabled="{{busy}}" bindtap="onShowCandidates">查看本地恢复候选（高级）</button>
+    <view wx:if="{{health.warning}}" class="description">已接近本版本 32 MB 备份上限，请及时导出并规划历史归档。</view>
     <view class="description">第一阶段不使用云服务，所有孩子档案、任务、积分、奖品和抽奖记录均保存在当前手机。换机、清理微信数据或卸载前请导出备份文件，并妥善保存。</view>
     <button class="primary-button" bindtap="onExport" disabled="{{busy}}" loading="{{busy}}">导出 JSON 备份</button>
     <view class="description">备份文件包含家庭信息，请只发送到自己可信的会话或保存位置，不要公开分享。文件不是加密文件。</view>
+  </view>
+  <view wx:if="{{health.status === 'unavailable' || showCandidates}}" class="card">
+    <view class="section-title">异常恢复候选</view>
+    <view class="description">指针不可信时无法判断哪个文件最后成功提交。请核对版本和记录数，优先使用已知有效的外部备份；候选可能含未提交数据，不会自动恢复。</view>
+    <view wx:for="{{candidates}}" wx:key="slot">
+      <view class="description">槽位 {{item.slot}} · {{item.valid ? '校验通过' : '损坏或版本异常'}} <text wx:if="{{item.valid}}">· 版本 {{item.revision}} · 打卡 {{item.completionCount}} · 抽奖 {{item.drawCount}} · {{item.children}}</text></view>
+      <button wx:if="{{item.valid}}" class="secondary-button" disabled="{{busy}}" data-slot="{{item.slot}}" bindtap="onExportCandidate">导出此候选</button>
+    </view>
+    <view class="description">导出候选到可信会话后，可通过下方「从备份文件恢复」明确选择恢复。</view>
   </view>
   <view class="card">
     <view class="section-title">恢复数据</view>

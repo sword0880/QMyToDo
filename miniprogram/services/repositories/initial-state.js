@@ -21,7 +21,7 @@ const DEFAULT_PRIZES = [
 
 function createInitialState() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     revision: 0,
     familyId: 'local-family-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000),
     familySettings: {
@@ -56,8 +56,9 @@ function createInitialState() {
         dailyDrawCount: 0
       }
     ],
-    tasks: DEFAULT_TASKS.map((task) => Object.assign({}, task, { enabled: true })),
+    tasks: DEFAULT_TASKS.map((task) => Object.assign({}, task, { enabled: true, applicableChildIds: ['child-1', 'child-2'], effectiveFrom: '1970-01-01', repeat: 'daily', weekdays: [] })),
     completions: [],
+    corrections: [],
     pointLedger: [],
     prizes: DEFAULT_PRIZES.map((prize) => Object.assign({}, prize)),
     drawRecords: []

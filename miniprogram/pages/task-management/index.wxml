@@ -1,0 +1,44 @@
+<view class="page">
+  <view class="card">
+    <view class="section-title">{{editingTaskId ? '编辑事项' : '新增事项'}}</view>
+    <view class="label">名称</view>
+    <input class="field" value="{{title}}" maxlength="40" placeholder="例如：阅读 20 分钟" data-field="title" bindinput="onInput"/>
+    <view class="label">图标</view>
+    <input class="field" value="{{icon}}" maxlength="12" data-field="icon" bindinput="onInput"/>
+    <view class="label">适用孩子（可多选）</view>
+    <view class="chips">
+      <view wx:for="{{childOptions}}" wx:key="childId" class="chip {{item.selected ? 'active' : ''}}" data-child-id="{{item.childId}}" bindtap="onChild">{{item.nickname}}</view>
+    </view>
+    <view class="label">生效日期</view>
+    <picker mode="date" value="{{effectiveFrom}}" bindchange="onDate"><view class="field">{{effectiveFrom}} ›</view></picker>
+    <view class="label">重复规则</view>
+    <view class="chips">
+      <view class="chip {{repeat === 'daily' ? 'active' : ''}}" data-repeat="daily" bindtap="onRepeat">每天</view>
+      <view class="chip {{repeat === 'weekly' ? 'active' : ''}}" data-repeat="weekly" bindtap="onRepeat">指定星期</view>
+    </view>
+    <view wx:if="{{repeat === 'weekly'}}" class="chips">
+      <view wx:for="{{dayOptions}}" wx:key="value" class="chip day {{item.selected ? 'active' : ''}}" data-day="{{item.value}}" bindtap="onWeekday">{{item.label}}</view>
+    </view>
+    <view class="switch-row"><text>启用事项</text><switch checked="{{enabled}}" bindchange="onEnabled" color="#79C7A4"/></view>
+    <view class="actions">
+      <button class="primary-button" disabled="{{busy || loading}}" loading="{{busy}}" bindtap="onSave">保存事项</button>
+      <button class="secondary" disabled="{{busy}}" bindtap="reset">新建 / 清空</button>
+    </view>
+    <view class="tip">每项有效打卡 +1 分；编辑或删除不会修改昔日打卡快照。</view>
+  </view>
+  <view class="card">
+    <view class="section-title">事项列表（{{tasks.length}}）</view>
+    <view wx:if="{{loading}}" class="tip">正在读取…</view>
+    <view wx:elif="{{!tasks.length}}" class="tip">暂时没有事项，请新增。</view>
+    <view wx:for="{{tasks}}" wx:key="taskId" class="list-row">
+      <view class="detail"><view class="name">{{item.icon}} {{item.title}}</view><view class="tip">{{item.childrenLabel}} · {{item.repeatLabel}} · {{item.enabled ? '启用' : '停用'}}</view><view class="tip">生效：{{item.dateLabel}}</view></view>
+      <view class="row-actions">
+        <button size="mini" disabled="{{busy || index === 0}}" data-task-id="{{item.taskId}}" data-direction="-1" bindtap="onMove">↑</button>
+        <button size="mini" disabled="{{busy || index === tasks.length - 1}}" data-task-id="{{item.taskId}}" data-direction="1" bindtap="onMove">↓</button>
+        <button size="mini" disabled="{{busy}}" data-task-id="{{item.taskId}}" bindtap="onEdit">编辑</button>
+        <button size="mini" disabled="{{busy}}" data-task-id="{{item.taskId}}" bindtap="onToggle">{{item.enabled ? '停用' : '启用'}}</button>
+        <button size="mini" class="danger" disabled="{{busy}}" data-task-id="{{item.taskId}}" bindtap="onDelete">删除</button>
+      </view>
+    </view>
+  </view>
+</view>

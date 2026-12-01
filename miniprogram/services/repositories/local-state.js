@@ -6,7 +6,8 @@ const { createWxFileDriver } = require('./wx-file-driver');
 // Original key retained: upgrading from the preview preserves data.
 const STORAGE_KEY = 'qmytodo.demo.v1';
 const PRE_RESTORE_KEY = 'qmytodo.preRestore.v1';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+const { validDate, taskSnapshot, applyPointMovement, effectiveSettings } = require('../../domain/family');
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 function requireValid(condition) {
@@ -14,7 +15,7 @@ function requireValid(condition) {
 }
 const identifier = (value) => typeof value === 'string' && value.length > 0;
 const integer = (value, min, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= min && value <= max;
-const businessDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const businessDate = validDate;
 
 function indexBy(rows, key) {
   requireValid(Array.isArray(rows));
@@ -37,11 +38,14 @@ function validateState(state, audit = false) {
     && ['chest', 'wheel'].includes(settings.drawStyle) && settings.timezone === config.timezone
     && integer(settings.cumulativeDrawCost, 1, 10000)
     && integer(settings.dailyDrawCost, 1, 10000) && integer(settings.dailyDrawLimit, 1, 10));
+  if (settings.pendingPointMode !== undefined) requireValid(settings.pendingPointMode && ['daily', 'cumulative'].includes(settings.pendingPointMode.pointMode)
+    && settings.pendingPointMode.pointMode !== settings.pointMode && businessDate(settings.pendingPointMode.effectiveDate));
   const children = indexBy(state.children, 'childId');
   const tasks = indexBy(state.tasks, 'taskId');
   const prizes = indexBy(state.prizes, 'prizeId');
   const completions = indexBy(state.completions, 'completionId');
   const draws = indexBy(state.drawRecords, 'drawId');
+  const corrections = indexBy(state.corrections, 'correctionId');
   const ledger = indexBy(state.pointLedger, 'ledgerId');
   requireValid(children.size === 2);
   const sameFamily = (row) => row.familyId === undefined || row.familyId === state.familyId;
@@ -55,19 +59,28 @@ function validateState(state, audit = false) {
       && (child.dailyDrawDate === '' || businessDate(child.dailyDrawDate))
       && integer(child.dailyDrawCount, 0));
   });
-  tasks.forEach((task) => requireValid(sameFamily(task) && identifier(task.title)
-    && typeof task.enabled === 'boolean' && integer(task.sort, 0)));
+  tasks.forEach((task) => requireValid(sameFamily(task) && identifier(task.title) && task.title.length <= 40
+    && identifier(task.icon) && task.icon.length <= 12
+    && typeof task.enabled === 'boolean' && integer(task.sort, 0)
+    && (!task.deletedAt || task.enabled === false)
+    && Array.isArray(task.applicableChildIds) && task.applicableChildIds.length > 0
+    && new Set(task.applicableChildIds).size === task.applicableChildIds.length
+    && task.applicableChildIds.every((id) => children.has(id)) && businessDate(task.effectiveFrom)
+    && ['daily', 'weekly'].includes(task.repeat) && Array.isArray(task.weekdays)
+    && (task.repeat === 'daily' ? task.weekdays.length === 0 : task.weekdays.length > 0)
+    && new Set(task.weekdays).size === task.weekdays.length && task.weekdays.every((day) => integer(day, 1, 7))));
   prizes.forEach((prize) => requireValid(sameFamily(prize) && identifier(prize.name)
     && integer(prize.weight, 1, 100000) && integer(prize.stock, -1, 1000000)
     && typeof prize.enabled === 'boolean' && integer(prize.sort, 0)));
-  const completionKeys = new Set();
+  const activeCompletions = new Map();
+  const completionKey = (row) => JSON.stringify([row.childId, row.taskId, row.businessDate]);
   const drawKeys = new Set();
   const refs = new Map();
   completions.forEach((row) => {
-    const key = JSON.stringify([row.childId, row.taskId, row.businessDate]);
+    const snapshot = row.taskSnapshot;
     requireValid(row.familyId === state.familyId && children.has(row.childId) && tasks.has(row.taskId)
-      && businessDate(row.businessDate) && !completionKeys.has(key));
-    completionKeys.add(key);
+      && businessDate(row.businessDate) && identifier(row.requestId) && snapshot && identifier(snapshot.title) && identifier(snapshot.icon)
+      && typeof snapshot.legacy === 'boolean');
     refs.set('task_completion:' + row.completionId, { row, delta: 1 });
   });
   draws.forEach((row) => {
@@ -79,6 +92,24 @@ function validateState(state, audit = false) {
     drawKeys.add(key);
     refs.set('prize_draw:' + row.drawId, { row, delta: -row.pointCost });
   });
+  const reversedIds = new Set();
+  const correctionRequests = new Set();
+  corrections.forEach((row) => {
+    const request = JSON.stringify([row.childId, row.requestId]);
+    requireValid(row.familyId === state.familyId && children.has(row.childId) && businessDate(row.businessDate)
+      && isValidDrawRequestId(row.requestId) && !correctionRequests.has(request)
+      && identifier(row.reason) && row.reason.length <= 120 && row.actorType === 'parent'
+      && ['reversal', 'adjustment'].includes(row.kind) && integer(row.delta, -100, 100) && row.delta !== 0);
+    correctionRequests.add(request);
+    if (row.kind === 'reversal') {
+      const original = completions.get(row.completionId);
+      requireValid(row.delta === -1 && original && original.childId === row.childId
+        && row.originalBusinessDate === original.businessDate && original.businessDate <= row.businessDate
+        && !reversedIds.has(row.completionId));
+      reversedIds.add(row.completionId);
+    }
+    refs.set((row.kind === 'reversal' ? 'task_reversal:' : 'manual_adjustment:') + row.correctionId, { row, delta: row.delta });
+  });
   const balances = new Map();
   const linked = new Set();
   ledger.forEach((row) => {
@@ -86,17 +117,26 @@ function validateState(state, audit = false) {
     const ref = refs.get(key);
     requireValid(row.familyId === state.familyId && children.has(row.childId)
       && ref && ref.row.childId === row.childId && ref.delta === row.delta
-      && row.businessDate === ref.row.businessDate && !linked.has(key));
+      && row.businessDate === ref.row.businessDate && !linked.has(key)
+      && row.actorId === ref.row.actorId && row.actorType === ref.row.actorType);
     linked.add(key);
+    if (row.sourceType === 'task_completion') {
+      const businessKey = completionKey(ref.row);
+      requireValid(!activeCompletions.has(businessKey));
+      activeCompletions.set(businessKey, ref.row.completionId);
+    } else if (row.sourceType === 'task_reversal') {
+      const original = completions.get(ref.row.completionId);
+      const businessKey = completionKey(original);
+      requireValid(activeCompletions.get(businessKey) === original.completionId);
+      activeCompletions.delete(businessKey);
+    }
     if (audit) {
       const balance = balances.get(row.childId) || {
         pointBalance: 0, dailyPointDate: '', dailyPointBalance: 0, dailyDrawDate: '', dailyDrawCount: 0
       };
-      balance.pointBalance += row.delta;
-      requireValid(integer(balance.pointBalance, 0));
-      const dailyBase = balance.dailyPointDate === row.businessDate ? balance.dailyPointBalance : 0;
-      balance.dailyPointDate = row.businessDate;
-      balance.dailyPointBalance = Math.max(0, dailyBase + row.delta);
+      requireValid(integer(balance.pointBalance + row.delta, 0));
+      Object.assign(balance, applyPointMovement(balance, row.delta, row.businessDate,
+        row.sourceType === 'task_reversal' ? ref.row.originalBusinessDate : row.businessDate));
       if (row.sourceType === 'prize_draw' && ref.row.pointMode === 'daily') {
         balance.dailyDrawCount = (balance.dailyDrawDate === row.businessDate ? balance.dailyDrawCount : 0) + 1;
         balance.dailyDrawDate = row.businessDate;
@@ -119,18 +159,34 @@ function validateState(state, audit = false) {
 function migrateLegacy(raw) {
   requireValid(raw && typeof raw === 'object' && !Array.isArray(raw));
   const state = clone(raw);
-  if (state.schemaVersion !== undefined) return { state, migrated: false };
-  requireValid(Array.isArray(state.children) && Array.isArray(state.tasks));
+  if (state.schemaVersion === SCHEMA_VERSION) return { state, migrated: false };
+  if (state.schemaVersion !== undefined && state.schemaVersion !== 1) throw new Error('UNSUPPORTED_DATA_VERSION');
+  requireValid(Array.isArray(state.children) && Array.isArray(state.tasks) && Array.isArray(state.completions));
   const defaults = createInitialState().familySettings;
-  state.familySettings = Object.assign({}, defaults, state.familySettings || {});
-  state.children.forEach((child) => {
-    if (child.dailyDrawDate === undefined) child.dailyDrawDate = '';
-    if (child.dailyDrawCount === undefined) child.dailyDrawCount = 0;
+  if (state.schemaVersion === undefined) {
+    state.familySettings = Object.assign({}, defaults, state.familySettings || {});
+    state.children.forEach((child) => {
+      if (child.dailyDrawDate === undefined) child.dailyDrawDate = '';
+      if (child.dailyDrawCount === undefined) child.dailyDrawCount = 0;
+    });
+    if (state.prizes === undefined) state.prizes = clone(DEFAULT_PRIZES);
+    if (state.drawRecords === undefined) state.drawRecords = [];
+    if (state.revision === undefined) state.revision = 0;
+  }
+  state.tasks.forEach((task) => {
+    if (task.icon === undefined) task.icon = '⭐';
+    if (task.applicableChildIds === undefined) task.applicableChildIds = state.children.map((row) => row.childId);
+    if (task.effectiveFrom === undefined) task.effectiveFrom = '1970-01-01';
+    if (task.repeat === undefined) task.repeat = 'daily';
+    if (task.weekdays === undefined) task.weekdays = [];
   });
-  if (state.prizes === undefined) state.prizes = clone(DEFAULT_PRIZES);
-  if (state.drawRecords === undefined) state.drawRecords = [];
+  const tasks = new Map(state.tasks.map((task) => [task.taskId, task]));
+  state.completions.forEach((row) => {
+    requireValid(tasks.has(row.taskId));
+    if (!row.taskSnapshot) row.taskSnapshot = taskSnapshot(tasks.get(row.taskId), true);
+  });
+  if (state.corrections === undefined) state.corrections = [];
   state.schemaVersion = SCHEMA_VERSION;
-  state.revision = 0;
   return { state, migrated: true };
 }
 
@@ -158,6 +214,7 @@ function createLocalStateStore(driver) {
     // One runtime: no await between read and publishing the new snapshot.
     const state = read();
     const before = JSON.stringify(state);
+    state.familySettings = effectiveSettings(state.familySettings);
     const result = operation(state);
     if (result && typeof result.then === 'function') throw new Error('ASYNC_LOCAL_TRANSACTION');
     if (JSON.stringify(state) !== before) {
@@ -170,7 +227,17 @@ function createLocalStateStore(driver) {
   function replace(snapshot) {
     const next = clone(snapshot);
     validateState(next, true);
-    const rawPrevious = driver.get(STORAGE_KEY);
+    let rawPrevious;
+    try { rawPrevious = driver.get(STORAGE_KEY); }
+    catch (error) {
+      if (!driver.recover || !driver.captureRecovery || !['INVALID_LOCAL_MANIFEST', 'LOCAL_ACTIVE_FILE_MISSING'].includes(error.message)) throw error;
+      // Never guess which slot committed. Preserve all readable candidate
+      // bytes before explicitly publishing the user's already validated backup.
+      driver.set(PRE_RESTORE_KEY, driver.captureRecovery(STORAGE_KEY));
+      next.storageGeneration = Date.now() + '-' + Math.floor(Math.random() * 1000000000);
+      driver.recover(STORAGE_KEY, clone(next));
+      return clone(next);
+    }
     // If the recovery copy fails (e.g. quota), do not overwrite live data.
     if (!isMissing(STORAGE_KEY, rawPrevious)) driver.set(PRE_RESTORE_KEY, clone(rawPrevious));
     next.storageGeneration = Date.now() + '-' + Math.floor(Math.random() * 1000000000);
@@ -183,11 +250,23 @@ function createLocalStateStore(driver) {
     const { state } = migrateLegacy(raw);
     return validateState(state, true);
   }
-  return { query, transact, replace, readPrevious };
+  function recoveryCandidates() {
+    const current = driver.candidates ? driver.candidates(STORAGE_KEY) : [];
+    // Recovery evidence is not itself a valid backup. It contains the old
+    // candidate bytes; expose them individually for validation and export.
+    try {
+      const previous = driver.get(PRE_RESTORE_KEY);
+      if (previous && previous.format === 'QMyToDo.RecoveryEvidence' && Array.isArray(previous.candidates)) {
+        previous.candidates.forEach((row) => current.push({ slot: 'saved-' + row.slot, text: row.text }));
+      }
+    } catch (error) { /* main candidate recovery remains available */ }
+    return current;
+  }
+  return { query, transact, replace, readPrevious, recoveryCandidates };
 }
 
 function createWxDriver() {
   return createWxFileDriver(() => wx);
 }
 
-module.exports = { STORAGE_KEY, PRE_RESTORE_KEY, SCHEMA_VERSION, createLocalStateStore, createWxDriver, validateState };
+module.exports = { STORAGE_KEY, PRE_RESTORE_KEY, SCHEMA_VERSION, createLocalStateStore, createWxDriver, validateState, migrateLegacy };

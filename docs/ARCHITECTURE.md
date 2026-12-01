@@ -1,11 +1,11 @@
 # QMyToDo 技术架构说明
 
-> 版本：0.4 | 更新：2026-12-01
-> 第一阶段本地存储已实现 Repository、原子业务提交及备份恢复；微信真机验收待完成。CloudBase 是第二阶段。
+> 版本：0.5 | 更新：2026-12-01
+> 第一阶段核心业务、事项、模式、纠错、历史、Repository 与异常恢复均已实现代码闭环；微信真机验收待完成。CloudBase 是第二阶段。
 
 ## 1. 技术选型
 
-- 微信原生小程序：WXML、WXSS、JavaScript。
+- 微信原生小程序：WXML、WXSS、JavaScript；project.config.json compileType=miniprogram（开发者工具普通小程序，非多端应用）。
 - 第一阶段：单设备正式本地文件存储（wx.env.USER_DATA_PATH 双槽快照 + 微信缓存小型提交指针）；不接后台或云数据库。
 - 第一阶段使用内置头像；孩子没有手机时由家长统一管理。
 - 第二阶段：CloudBase 云函数和文档数据库；当前 cloudfunctions 保留预研实现及模拟测试，不启用、不部署。
@@ -18,10 +18,10 @@
 | API | miniprogram/services/api.js | 页面统一入口，抽奖请求/返回校验 |
 | 接口 | miniprogram/services/repositories/contract.js | 可插拔 Repository 操作契约 |
 | 装配 | miniprogram/services/repositories/index.js | 第一阶段只实例化 LocalRepository，拒绝未知 provider |
-| 本地适配器 | local-repository.js、local-operations.js | 查询、业务命令、幂等和业务规则 |
+| 本地适配器 | local-repository.js、local-operations.js、family-operations.js | 查询、业务命令、事项、模式、冲正、历史、幂等和业务规则 |
 | 本地事务/版本 | local-state.js、initial-state.js、wx-file-driver.js | 版本、校验、双槽文件提交指针、旧缓存迁移、恢复 |
 | 领域 | miniprogram/domain | 纯规则；shared/domain 兼容测试入口，避免打包越根引用 |
-| 备份 | services/local-backup.js、pages/data-backup | 版本化全量 JSON 导出、检查、恢复前副本 |
+| 备份 | services/local-backup.js、pages/data-backup | v1 容器/v2 快照兼容、全量导出、校验、容量提示、异常候选恢复 |
 | 第二阶段 | cloudfunctions | 云端事务、可信身份、权限预研 |
 | 文档 | docs | 需求、设计、架构、实施、问题清单 |
 
@@ -31,12 +31,13 @@
 
 首版固定本机家长操作者；不提供跨设备身份绑定或安全隔离。两个孩子按 childId 独立记账和读取。parent_only 默认；both 保留家长功能和未来授权字段，child_only 需要第二阶段身份绑定后才可使用。当前不把客户端 actorId/actorType 作为可信身份。
 
-- 打卡：按 childId + taskId + businessDate 防重。同一次业务提交写完成记录、+1 流水和孩子余额。
+- 打卡：按 childId + taskId + businessDate 最多一个有效完成；请求 ID 防重，冲正后重新打卡产生新尝试 ID。同一次提交写任务快照、完成记录、+1 流水和孩子余额；命令校验孩子范围、生效日、星期及启停。
+- 纠错：只追加 corrections 与关联流水，不删原事实；余额不足拒绝，无自动撤回奖品。历史冲正与当日调整按统一余额规则对账。完整历史通过 Repository 按孩子、类别、日期分页读取。
 - 抽奖：按 childId + requestId 防重，重试返回原记录，原子更新积分、负向流水、库存、抽奖记录和余额/每日次数。奖品软删除保留历史快照。
-- 抽奖规则：累计默认 10 分，每日默认 7 分、每日 1 次，可配置消耗和次数；点数模式切换 UI 待实现。宝箱和转盘仅展示已经持久化的中奖结果。
+- 抽奖规则：累计默认 10 分，每日默认 7 分、每日 1 次，可配置消耗和次数；积分模式 UI 已实现，切换次日零点生效并保留累计未消费余额。宝箱和转盘仅展示已经持久化的中奖结果。
 - 本地 JS 同步读/改/验/提交，写入非活动文件、核对内容，最后一次小指针写入发布；旧活动文件在提交前不变，异常不返回成功。这不等同于云端事务/断电恢复。客户端抽奖同步锁和待处理 requestId 保护快速连点和返回结果前重启；备份恢复后隔离旧待处理键。
 - 固定家庭时区 Asia/Shanghai；本机时间决定日期，历史日期不重算。服务器可信时间需第二阶段。
-- 版本化数据与备份在加载、导入时校验，格式异常不静默初始化覆盖旧数据。备份额外对账累计/每日积分、日期与每日抽奖次数。
+- 版本化数据与备份在加载、导入时校验，格式异常不静默初始化覆盖旧数据；指针缺失/非法或活动文件缺失时，从已校验的外部备份或候选由家长明确恢复，先保存候选字节证据、写独立应急槽再发布。备份额外对账累计/每日积分、日期与每日抽奖次数。
 
 ## 4. 配置与运行
 

@@ -1,5 +1,5 @@
 const { localStateStore } = require('./repositories/index');
-const { validateState } = require('./repositories/local-state');
+const { validateState, migrateLegacy } = require('./repositories/local-state');
 
 const FORMAT = 'QMyToDo.Backup';
 const VERSION = 1;
@@ -36,6 +36,7 @@ function decode(text) {
   if (typeof envelope.exportedAt !== 'string' || !Number.isFinite(Date.parse(envelope.exportedAt))) {
     throw new Error('INVALID_BACKUP_FILE');
   }
+  envelope.data = migrateLegacy(envelope.data).state;
   validateState(envelope.data, true);
   return envelope;
 }
@@ -49,6 +50,7 @@ function summarize(envelope) {
     children: state.children.map((child) => child.nickname),
     taskCount: state.tasks.length,
     completionCount: state.completions.length,
+    correctionCount: state.corrections.length,
     ledgerCount: state.pointLedger.length,
     prizeCount: state.prizes.length,
     drawCount: state.drawRecords.length
@@ -60,6 +62,30 @@ function createBackupService(store) {
     exportBackup: () => store.query(encode),
     exportPreviousBackup: () => encode(store.readPrevious()),
     inspectBackup: (text) => summarize(decode(text)),
+    getStorageHealth() {
+      try {
+        return store.query((state) => {
+          validateState(state, true);
+          const bytes = utf8Size(JSON.stringify(state));
+          return { status: 'healthy', bytes, warning: bytes >= MAX_BYTES * 0.75, revision: state.revision };
+        });
+      } catch (error) { return { status: 'unavailable', code: error.message }; }
+    },
+    listCandidates() {
+      return store.recoveryCandidates().map((row) => {
+        try {
+          const state = migrateLegacy(JSON.parse(row.text)).state;
+          validateState(state, true);
+          return { slot: String(row.slot), valid: true, revision: state.revision, children: state.children.map((child) => child.nickname).join('、'),
+            completionCount: state.completions.length, drawCount: state.drawRecords.length };
+        } catch (error) { return { slot: String(row.slot), valid: false }; }
+      });
+    },
+    exportCandidate(slot) {
+      const row = store.recoveryCandidates().find((item) => String(item.slot) === String(slot));
+      if (!row) throw new Error('RECOVERY_CANDIDATE_NOT_FOUND');
+      return encode(migrateLegacy(JSON.parse(row.text)).state);
+    },
     restoreBackup(text) {
       const envelope = decode(text);
       store.replace(envelope.data);

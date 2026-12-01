@@ -19,6 +19,10 @@ module.exports = {
   checkInTask: (options) => repository.checkInTask(options),
   getRewards: (childId) => repository.getRewards(childId),
   managePrizes: (options) => repository.managePrizes(options),
+  manageTasks: (options) => repository.manageTasks(options),
+  setPointMode: (options) => repository.setPointMode(options),
+  correction: (options) => repository.correction(options),
+  getHistory: (options) => repository.getHistory(options),
   drawPrize,
   updateChildProfile: (options) => repository.updateChildProfile(options)
 };

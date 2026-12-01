@@ -11,6 +11,13 @@ function createLocalRepository(store) {
       const execute = (state) => operations.managePrizes(state, options);
       return options.action === 'list' ? store.query(execute) : store.transact(execute);
     },
+    async manageTasks(options) {
+      const run = (state) => operations.manageTasks(state, options);
+      return options.action === 'list' ? store.query(run) : store.transact(run);
+    },
+    async setPointMode(options) { return store.transact((state) => operations.setPointMode(state, options)); },
+    async correction(options) { return store.transact((state) => operations.correction(state, options)); },
+    async getHistory(options) { return store.query((state) => operations.getHistory(state, options)); },
     async drawPrize(options) { return store.transact((state) => operations.drawPrize(state, options)); },
     async updateChildProfile(options) { return store.transact((state) => operations.updateChildProfile(state, options)); }
   });

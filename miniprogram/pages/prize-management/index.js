@@ -7,6 +7,7 @@ Page({
     childId: '',
     prizes: [],
     drawStyle: 'chest',
+    pointMode: 'cumulative', pendingPointMode: null, selectedPointMode: 'cumulative',
     cumulativeDrawCost: '10',
     dailyDrawCost: '7',
     dailyDrawLimit: '1',
@@ -40,6 +41,8 @@ Page({
         loading: false,
         prizes: result.prizes || [],
         drawStyle: settings.drawStyle === 'wheel' ? 'wheel' : 'chest',
+        pointMode: settings.pointMode, pendingPointMode: settings.pendingPointMode || null,
+        selectedPointMode: settings.pendingPointMode ? settings.pendingPointMode.pointMode : settings.pointMode,
         cumulativeDrawCost: String(settings.cumulativeDrawCost || 10),
         dailyDrawCost: String(settings.dailyDrawCost || 7),
         dailyDrawLimit: String(settings.dailyDrawLimit || 1)
@@ -80,7 +83,33 @@ Page({
     }
   },
 
+  onSelectPointMode(event) {
+    if (!this.data.saving) this.setData({ selectedPointMode: event.currentTarget.dataset.mode });
+  },
+
+  async onSavePointMode() {
+    if (this.data.saving || this.data.loading) return;
+    this.setData({ saving: true });
+    try {
+      await api.setPointMode({ pointMode: this.data.selectedPointMode });
+      await this.loadPrizes();
+      wx.showToast({ title: '积分模式已设置', icon: 'success' });
+    } catch (error) { wx.showToast({ title: this.messageForError(error), icon: 'none' }); }
+    finally { this.setData({ saving: false }); }
+  },
+
+  async onMovePrize(event) {
+    if (this.data.saving) return;
+    this.setData({ saving: true });
+    try {
+      await api.managePrizes({ action: 'move', childId: this.childId, prizeId: event.currentTarget.dataset.prizeId, direction: Number(event.currentTarget.dataset.direction) });
+      await this.loadPrizes();
+    } catch (error) { wx.showToast({ title: this.messageForError(error), icon: 'none' }); }
+    finally { this.setData({ saving: false }); }
+  },
+
   async onSaveSettings() {
+    if (this.data.saving || this.data.loading) return;
     this.setData({ saving: true });
     try {
       await api.managePrizes({

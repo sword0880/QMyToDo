@@ -1,3 +1,4 @@
+const family = require('./family-operations');
 const config = require('../../config/index');
 const { getLocalBusinessDate } = require('../../utils/date');
 const { getPointSummary } = require('../../domain/points');
@@ -15,7 +16,7 @@ function bootstrap(state) {
   return {
     familyId: state.familyId,
     children: state.children,
-    familySettings: state.familySettings,
+    familySettings: family.effectiveSettings(state.familySettings),
     tasks: state.tasks
   };
 }
@@ -27,19 +28,21 @@ function getDashboard(state, childId) {
   }
 
   const businessDate = getLocalBusinessDate(state.familySettings.timezone);
+  const settings = family.effectiveSettings(state.familySettings, businessDate);
+  const reversed = new Set(state.corrections.filter((row) => row.kind === 'reversal').map((row) => row.completionId));
   const completedIds = state.completions
-    .filter((item) => item.childId === childId && item.businessDate === businessDate)
+    .filter((item) => item.childId === childId && item.businessDate === businessDate && !reversed.has(item.completionId))
     .map((item) => item.taskId);
 
   const dailyPoints = child.dailyPointDate === businessDate
     ? child.dailyPointBalance
     : 0;
 
-  const configuredThreshold = state.familySettings.pointMode === 'daily'
-    ? state.familySettings.dailyDrawCost
-    : state.familySettings.cumulativeDrawCost;
+  const configuredThreshold = settings.pointMode === 'daily'
+    ? settings.dailyDrawCost
+    : settings.cumulativeDrawCost;
   const points = getPointSummary({
-    pointMode: state.familySettings.pointMode,
+    pointMode: settings.pointMode,
     cumulativePoints: child.pointBalance,
     dailyPoints,
     threshold: configuredThreshold
@@ -47,11 +50,11 @@ function getDashboard(state, childId) {
 
   return {
     child,
-    familySettings: state.familySettings,
+    familySettings: settings,
     businessDate,
     points,
     tasks: state.tasks
-      .filter((task) => task.enabled)
+      .filter((task) => family.taskAvailable(task, childId, businessDate))
       .sort((a, b) => a.sort - b.sort)
       .map((task) => Object.assign({}, task, {
         completed: completedIds.indexOf(task.taskId) >= 0
@@ -61,34 +64,37 @@ function getDashboard(state, childId) {
 
 function checkInTask(state, options) {
   const child = getChild(state, options.childId);
-  const task = state.tasks.find((item) => item.taskId === options.taskId && item.enabled);
-
   if (!child) throw new Error('CHILD_NOT_FOUND');
-  if (!task) throw new Error('TASK_NOT_FOUND');
-  if (child.checkInMode !== 'parent_only' && child.checkInMode !== 'both') {
-    throw new Error('CHILD_BINDING_REQUIRED');
-  }
-
+  const task = state.tasks.find((item) => item.taskId === options.taskId);
   const businessDate = getLocalBusinessDate(state.familySettings.timezone);
-  const completionId = [child.childId, task.taskId, businessDate].join(':');
-  const existing = state.completions.find((item) => item.childId === child.childId
-    && item.taskId === task.taskId && item.businessDate === businessDate);
-
-  if (existing) {
-    return { alreadyCompleted: true, completion: existing };
+  const requestId = options.requestId ? String(options.requestId).trim() : '';
+  if (options.requestId && !isValidDrawRequestId(requestId)) throw new Error('INVALID_CHECKIN_REQUEST');
+  const previous = requestId && state.completions.find((item) => item.childId === child.childId && item.requestId === requestId);
+  if (previous) {
+    if (previous.taskId !== options.taskId) throw new Error('CHECKIN_REQUEST_CONFLICT');
+    return { alreadyCompleted: true, completion: previous, reversed: state.corrections.some((row) => row.kind === 'reversal' && row.completionId === previous.completionId) };
   }
-
+  if (!task) throw new Error('TASK_NOT_FOUND');
+  if (child.checkInMode !== 'parent_only' && child.checkInMode !== 'both') throw new Error('CHILD_BINDING_REQUIRED');
+  if (!family.taskAvailable(task, child.childId, businessDate)) throw new Error('TASK_NOT_AVAILABLE');
+  const attempts = state.completions.filter((item) => item.childId === child.childId && item.taskId === task.taskId && item.businessDate === businessDate);
+  const reversed = new Set(state.corrections.filter((row) => row.kind === 'reversal').map((row) => row.completionId));
+  const existing = attempts.find((item) => !reversed.has(item.completionId));
+  if (existing) return { alreadyCompleted: true, completion: existing };
+  const baseId = [child.childId, task.taskId, businessDate].join(':');
+  const completionId = attempts.length ? baseId + ':attempt-' + (attempts.length + 1) : baseId;
   const completedAt = new Date().toISOString();
   const completion = {
     completionId,
     familyId: state.familyId,
     childId: child.childId,
     taskId: task.taskId,
+    taskSnapshot: family.taskSnapshot(task),
     businessDate,
     actorId: 'local-parent',
     actorType: 'parent',
     source: 'local',
-    requestId: options.requestId || completionId,
+    requestId: requestId || completionId,
     completedAt
   };
 
@@ -117,19 +123,20 @@ function getRewards(state, childId) {
   if (!child) throw new Error('CHILD_NOT_FOUND');
 
   const businessDate = getLocalBusinessDate(state.familySettings.timezone);
+  const settings = family.effectiveSettings(state.familySettings, businessDate);
   const prizes = getAvailablePrizes(state.prizes);
   const dailyPoints = child.dailyPointDate === businessDate ? child.dailyPointBalance : 0;
   const points = getPointSummary({
-    pointMode: state.familySettings.pointMode,
+    pointMode: settings.pointMode,
     cumulativePoints: child.pointBalance,
     dailyPoints,
-    threshold: state.familySettings.pointMode === 'daily'
-      ? state.familySettings.dailyDrawCost
-      : state.familySettings.cumulativeDrawCost
+    threshold: settings.pointMode === 'daily'
+      ? settings.dailyDrawCost
+      : settings.cumulativeDrawCost
   });
   const drawEligibility = getDrawEligibility({
     child,
-    settings: state.familySettings,
+    settings,
     businessDate,
     availablePrizeCount: prizes.length
   });
@@ -142,7 +149,7 @@ function getRewards(state, childId) {
   return {
     child,
     actorType: 'parent',
-    familySettings: state.familySettings,
+    familySettings: settings,
     businessDate,
     storageGeneration: state.storageGeneration || '',
     points,
@@ -159,12 +166,12 @@ function managePrizes(state, options) {
   if (action === 'list') {
     return {
       prizes: state.prizes.filter((prize) => !prize.deletedAt).sort((a, b) => a.sort - b.sort),
-      familySettings: state.familySettings
+      familySettings: family.effectiveSettings(state.familySettings)
     };
   }
 
   if (action === 'settings') {
-    const next = Object.assign({}, state.familySettings);
+    const next = family.effectiveSettings(state.familySettings);
     if (options.drawStyle !== undefined) {
       if (options.drawStyle !== 'chest' && options.drawStyle !== 'wheel') {
         throw new Error('INVALID_DRAW_STYLE');
@@ -189,6 +196,18 @@ function managePrizes(state, options) {
     }
     state.familySettings = next;
     return { familySettings: next };
+  }
+
+  if (action === 'move') {
+    const rows = state.prizes.filter((item) => !item.deletedAt).sort((a, b) => a.sort - b.sort);
+    const index = rows.findIndex((item) => item.prizeId === options.prizeId);
+    if (index < 0 || ![-1, 1].includes(options.direction)) throw new Error('INVALID_PRIZE_ORDER');
+    const target = index + options.direction;
+    if (target >= 0 && target < rows.length) {
+      [rows[index], rows[target]] = [rows[target], rows[index]];
+      rows.forEach((row, i) => { row.sort = i + 1; });
+    }
+    return { prizes: rows };
   }
 
   if (action === 'delete') {
@@ -253,21 +272,21 @@ function drawPrize(state, options) {
   if (!child) throw new Error('CHILD_NOT_FOUND');
   if (!isValidDrawRequestId(requestId)) throw new Error('INVALID_DRAW_REQUEST');
 
+  const businessDate = getLocalBusinessDate(state.familySettings.timezone);
+  const settings = family.effectiveSettings(state.familySettings, businessDate);
   const drawId = getDrawRecordId(child.childId, requestId);
   const existing = state.drawRecords.find((record) => record.childId === child.childId && record.requestId === requestId);
   if (existing) {
-    const businessDate = getLocalBusinessDate(state.familySettings.timezone);
-    const pointsAfter = state.familySettings.pointMode === 'daily'
+    const pointsAfter = settings.pointMode === 'daily'
       ? (child.dailyPointDate === businessDate ? child.dailyPointBalance : 0)
       : child.pointBalance;
     return { alreadyDrawn: true, record: existing, pointsAfter };
   }
 
-  const businessDate = getLocalBusinessDate(state.familySettings.timezone);
   const availablePrizes = getAvailablePrizes(state.prizes);
   const eligibility = getDrawEligibility({
     child,
-    settings: state.familySettings,
+    settings,
     businessDate,
     availablePrizeCount: availablePrizes.length
   });
@@ -297,7 +316,7 @@ function drawPrize(state, options) {
     prizeName: prize.name,
     prizeIcon: prize.icon || '🎁',
     prizeDescription: prize.description || '',
-    drawStyle: state.familySettings.drawStyle === 'wheel' ? 'wheel' : 'chest',
+    drawStyle: settings.drawStyle === 'wheel' ? 'wheel' : 'chest',
     pointMode: eligibility.pointMode,
     pointCost: eligibility.pointCost,
     businessDate,
@@ -365,4 +384,4 @@ function updateChildProfile(state, options) {
   return child;
 }
 
-module.exports = { bootstrap, getDashboard, checkInTask, getRewards, managePrizes, drawPrize, updateChildProfile };
+module.exports = { bootstrap, getDashboard, checkInTask, getRewards, managePrizes, drawPrize, updateChildProfile, ...family };

@@ -3,7 +3,7 @@
 // means the whole operation was persisted, not just its first write.
 const METHODS = Object.freeze([
   'bootstrap', 'getDashboard', 'checkInTask', 'getRewards',
-  'managePrizes', 'drawPrize', 'updateChildProfile'
+  'managePrizes', 'drawPrize', 'updateChildProfile', 'manageTasks', 'setPointMode', 'correction', 'getHistory'
 ]);
 
 function assertRepository(repository) {

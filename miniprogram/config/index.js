@@ -11,5 +11,5 @@ module.exports = {
     { id: 'frog', emoji: '🐸', label: '青蛙' },
     { id: 'lion', emoji: '🦁', label: '狮子' },
     { id: 'unicorn', emoji: '🦄', label: '独角兽' }
-  ]
+  ].map((option) => Object.assign({}, option, { image: '/assets/avatars/' + option.id + '.png' }))
 };

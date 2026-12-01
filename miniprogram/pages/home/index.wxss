@@ -81,3 +81,10 @@
 .backup-entry {
   margin-top: 24rpx;
 }
+
+.parent-links { display:flex; flex-wrap:wrap; gap:12rpx; margin-top:20rpx; }
+.parent-links button { margin:0; background:#eaf4fb; color:#426783; }
+
+.avatar-image { display:block; object-fit:contain; }
+.child-avatar.avatar-image { width:78rpx; height:78rpx; flex-shrink:0; }
+.profile-avatar.avatar-image { width:98rpx; height:98rpx; flex-shrink:0; }

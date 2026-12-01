@@ -19,3 +19,5 @@
 .coming-soon { color: #A58A5B; background: #FFF4D9; padding: 5rpx 10rpx; border-radius: 16rpx; font-size: 18rpx; white-space: nowrap; }
 .save-button { margin-top: 12rpx; height: 88rpx; line-height: 88rpx; color: #FFFFFF; background: #7CC6A2; font-weight: 700; }
 .loading { text-align: center; color: #8299AC; padding: 50rpx; }
+
+.avatar-picture { display:block; width:88rpx; height:88rpx; }

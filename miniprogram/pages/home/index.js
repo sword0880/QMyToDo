@@ -1,6 +1,11 @@
 const api = require('../../services/api');
 const config = require('../../config/index');
 
+function avatarImageFor(avatarId) {
+  const avatar = config.avatarOptions.find((item) => item.id === avatarId);
+  return avatar ? avatar.image : config.avatarOptions[0].image;
+}
+
 function avatarFor(avatarId) {
   const avatar = config.avatarOptions.find((item) => item.id === avatarId);
   return avatar ? avatar.emoji : '🐻';
@@ -13,7 +18,7 @@ Page({
     children: [],
     activeChildId: '',
     child: null,
-    childAvatar: '🐻',
+    childAvatar: '🐻', childAvatarImage: avatarImageFor('bear'),
     tasks: [],
     points: {
       points: 0,
@@ -32,9 +37,11 @@ Page({
   },
 
   async loadHome() {
+    const token = (this._loadToken || 0) + 1; this._loadToken = token;
     this.setData({ loading: true, errorMessage: '' });
     try {
       const bootstrap = await api.bootstrap();
+      if (token !== this._loadToken) return;
       const app = getApp();
       app.globalData.children = bootstrap.children || [];
       app.globalData.familySettings = bootstrap.familySettings || {};
@@ -45,13 +52,14 @@ Page({
       if (!activeChild) throw new Error('家庭中还没有孩子档案');
 
       this.setData({
-        children: (bootstrap.children || []).map((item) => Object.assign({}, item, { avatarEmoji: avatarFor(item.avatarId) })),
+        children: (bootstrap.children || []).map((item) => Object.assign({}, item, { avatarEmoji: avatarFor(item.avatarId), avatarImage: avatarImageFor(item.avatarId) })),
         activeChildId: activeChild.childId
       });
       app.globalData.activeChildId = activeChild.childId;
       wx.setStorageSync('qmytodo.activeChildId', activeChild.childId);
       await this.loadDashboard(activeChild.childId);
     } catch (error) {
+      if (token !== this._loadToken) return;
       this.setData({
         loading: false,
         errorMessage: this.messageForError(error)
@@ -60,8 +68,10 @@ Page({
   },
 
   async loadDashboard(childId) {
+    const token = (this._loadToken || 0) + 1; this._loadToken = token;
     try {
       const dashboard = await api.getDashboard(childId);
+      if (token !== this._loadToken || childId !== this.data.activeChildId) return;
       const settings = dashboard.familySettings || {};
       const child = dashboard.child;
       const modeLabel = settings.pointMode === 'daily' ? '今日积分' : '累计积分';
@@ -76,18 +86,21 @@ Page({
         activeChildId: childId,
         child,
         childAvatar: avatarFor(child.avatarId),
+        childAvatarImage: avatarImageFor(child.avatarId),
         tasks: dashboard.tasks || [],
         completedCount: (dashboard.tasks || []).filter((item) => item.completed).length,
         taskCount: (dashboard.tasks || []).length,
         taskProgress: (dashboard.tasks || []).length ? Math.round(((dashboard.tasks || []).filter((item) => item.completed).length / (dashboard.tasks || []).length) * 100) : 0,
         points: dashboard.points,
         pointModeLabel: modeLabel,
+        pendingPointMode: settings.pendingPointMode || null,
         checkInModeLabel,
         errorMessage: ''
       });
       const app = getApp();
       app.globalData.activeChildId = childId;
     } catch (error) {
+      if (token !== this._loadToken) return;
       this.setData({
         loading: false,
         errorMessage: this.messageForError(error)
@@ -97,7 +110,7 @@ Page({
 
   onSwitchChild(event) {
     const childId = event.currentTarget.dataset.childId;
-    if (!childId || childId === this.data.activeChildId) return;
+    if (!childId || childId === this.data.activeChildId || this.data.savingTaskId) return;
     this.setData({ activeChildId: childId, loading: true, child: null, tasks: [] });
     wx.setStorageSync('qmytodo.activeChildId', childId);
     this.loadDashboard(childId);
@@ -105,22 +118,23 @@ Page({
 
   async onCheckTask(event) {
     const taskId = event.currentTarget.dataset.taskId;
-    if (!taskId || this.data.savingTaskId) return;
+    if (!taskId || this.data.savingTaskId || this.data.loading) return;
+    const childId = this.data.activeChildId;
 
     this.setData({ savingTaskId: taskId });
     try {
       const requestId = 'req-' + Date.now() + '-' + Math.floor(Math.random() * 100000);
       const result = await api.checkInTask({
-        childId: this.data.activeChildId,
+        childId,
         taskId,
         requestId
       });
 
       wx.showToast({
-        title: result.alreadyCompleted ? '这项已经完成啦' : '太棒啦！+1 分',
+        title: result.reversed ? '这次记录已被家长冲正' : result.alreadyCompleted ? '这项已经完成啦' : '太棒啦！+1 分',
         icon: 'none'
       });
-      await this.loadDashboard(this.data.activeChildId);
+      if (this.data.activeChildId === childId) await this.loadDashboard(childId);
     } catch (error) {
       wx.showToast({ title: this.messageForError(error), icon: 'none' });
     } finally {
@@ -140,6 +154,18 @@ Page({
     wx.navigateTo({
       url: '/pages/rewards/index?childId=' + this.data.activeChildId
     });
+  },
+
+  onOpenTaskManagement() {
+    wx.navigateTo({ url: '/pages/task-management/index' });
+  },
+
+  onOpenHistory() {
+    if (this.data.activeChildId && !this.data.savingTaskId) wx.navigateTo({ url: '/pages/history/index?childId=' + this.data.activeChildId });
+  },
+
+  onOpenFamilySettings() {
+    if (this.data.activeChildId && !this.data.savingTaskId) wx.navigateTo({ url: '/pages/prize-management/index?childId=' + this.data.activeChildId });
   },
 
   onOpenDataBackup() {
@@ -166,7 +192,9 @@ Page({
       TASK_NOT_AVAILABLE: '任务不存在或已停用',
       TASK_NOT_ASSIGNED_TO_CHILD: '这项任务不属于当前孩子',
       INVALID_LOCAL_DATA: '本地数据异常，请使用数据备份页恢复有效备份',
-      INVALID_LOCAL_MANIFEST: '本地数据提交指针异常，请勿清理微信数据',
+      INVALID_LOCAL_MANIFEST: '本地数据提交指针异常，请进入备份恢复页选择有效备份',
+      LOCAL_ACTIVE_FILE_MISSING: '活动数据文件缺失，请进入备份恢复页',
+      LOCAL_STORAGE_FULL: '本地空间不足，已保存数据不受影响，请及时备份',
       FILE_API_UNAVAILABLE: '当前微信版本不支持本地文件，请升级微信',
       UNSUPPORTED_DATA_VERSION: '数据来自更高版本，请升级小程序',
       INVALID_NICKNAME: '昵称请填写 1 到 12 个字符',

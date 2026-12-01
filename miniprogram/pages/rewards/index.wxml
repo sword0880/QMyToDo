@@ -41,6 +41,8 @@
       <button class="draw-button" bindtap="onDraw" disabled="{{!canDraw || isDrawing}}">
         {{isDrawing ? '正在抽取惊喜…' : drawButtonLabel}}
       </button>
+      <button wx:if="{{isDrawing}}" size="mini" bindtap="onSkipAnimation">跳过动画（结果保存后）</button>
+      <view class="style-note">抽奖动画无音效</view>
       <view wx:if="{{!canDraw}}" class="disabled-hint">{{drawHint}}</view>
     </view>
 
@@ -72,7 +74,7 @@
     <view class="card history-card">
       <view class="section-heading">
         <view class="section-title">最近抽奖记录</view>
-        <view class="history-count">{{drawRecords.length}} 条</view>
+        <view class="management-link" bindtap="onOpenHistory">全部记录 ›</view>
       </view>
       <view wx:if="{{drawRecords.length === 0}}" class="empty-state">还没有抽奖记录，完成任务来赢取第一份惊喜吧</view>
       <view wx:for="{{drawRecords}}" wx:key="drawId" class="history-row">

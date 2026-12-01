@@ -16,7 +16,7 @@
           data-child-id="{{item.childId}}"
           bindtap="onSwitchChild"
         >
-          <view class="child-avatar">{{item.avatarEmoji}}</view>
+          <image class="child-avatar avatar-image" src="{{item.avatarImage}}" mode="aspectFit"/>
           <view class="child-name">{{item.nickname}}</view>
           <view wx:if="{{activeChildId === item.childId}}" class="selected-mark">当前</view>
         </view>
@@ -36,7 +36,7 @@
   <block wx:elif="{{child}}">
     <view class="profile-card">
       <view class="profile-main">
-        <view class="profile-avatar">{{childAvatar}}</view>
+        <image class="profile-avatar avatar-image" src="{{childAvatarImage}}" mode="aspectFit"/>
         <view class="profile-copy">
           <view class="profile-name">{{child.nickname}} 的成长计划</view>
           <view class="profile-mode">{{checkInModeLabel}}</view>
@@ -60,6 +60,7 @@
       <view class="point-track">
         <view class="point-fill" style="width: {{points.progress}}%;"></view>
       </view>
+      <view wx:if="{{pendingPointMode}}" class="point-hint">积分模式将于 {{pendingPointMode.effectiveDate}} 切换至{{pendingPointMode.pointMode === 'daily' ? '每日' : '累计'}}模式</view>
       <view class="point-hint">
         <text wx:if="{{points.canDraw}}">太棒啦！已经达到抽奖积分门槛！</text>
         <text wx:else>再获得 {{points.remaining}} 分，就能达到抽奖门槛啦</text>
@@ -75,11 +76,20 @@
       <view class="reward-entry-arrow">去看看 ›</view>
     </view>
 
+    <view class="card parent-actions">
+      <view class="section-title">家长管理</view>
+      <view class="parent-links">
+        <button size="mini" bindtap="onOpenTaskManagement">事项管理</button>
+        <button size="mini" bindtap="onOpenFamilySettings">积分与奖品</button>
+        <button size="mini" bindtap="onOpenHistory">记录与纠错</button>
+      </view>
+    </view>
     <view class="task-section">
       <view class="task-heading">
         <view class="section-title">今日任务清单</view>
         <view class="task-tip">完成一项 +1 分</view>
       </view>
+      <view wx:if="{{!tasks.length}}" class="card muted">今天暂无适用事项，可在事项管理中新增。</view>
       <block wx:for="{{tasks}}" wx:key="taskId">
         <view class="task-card {{item.completed ? 'task-completed' : ''}}">
           <view class="task-icon">{{item.icon}}</view>
@@ -91,7 +101,7 @@
             class="check-button {{item.completed ? 'checked' : ''}}"
             data-task-id="{{item.taskId}}"
             bindtap="onCheckTask"
-            disabled="{{item.completed || savingTaskId === item.taskId}}"
+            disabled="{{item.completed || savingTaskId}}"
           >{{item.completed ? '✓ 已完成' : savingTaskId === item.taskId ? '保存中' : '+1 打卡'}}</button>
         </view>
       </block>

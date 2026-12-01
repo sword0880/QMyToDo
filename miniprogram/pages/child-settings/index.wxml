@@ -26,7 +26,7 @@
             data-avatar-id="{{item.id}}"
             bindtap="onSelectAvatar"
           >
-            <view class="avatar-emoji">{{item.emoji}}</view>
+            <image class="avatar-picture" src="{{item.image}}" mode="aspectFit"/>
             <view class="avatar-label">{{item.label}}</view>
             <view wx:if="{{selectedAvatarId === item.id}}" class="avatar-check">✓</view>
           </view>

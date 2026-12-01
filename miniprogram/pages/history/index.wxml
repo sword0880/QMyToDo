@@ -1,0 +1,66 @@
+<view class="page">
+  <view class="card">
+    <view class="section-title">选择孩子</view>
+    <view class="chips">
+      <view wx:for="{{children}}" wx:key="childId" class="chip {{childId === item.childId ? 'active' : ''}}" data-child-id="{{item.childId}}" bindtap="onChangeChild">{{item.nickname}}</view>
+    </view>
+    <view wx:if="{{child}}" class="tip">累计未消费积分：{{child.pointBalance}} 分</view>
+    <view class="chips tabs">
+      <view class="chip {{kind === 'completions' ? 'active' : ''}}" data-kind="completions" bindtap="onTab">打卡</view>
+      <view class="chip {{kind === 'ledger' ? 'active' : ''}}" data-kind="ledger" bindtap="onTab">积分流水</view>
+      <view class="chip {{kind === 'draws' ? 'active' : ''}}" data-kind="draws" bindtap="onTab">抽奖</view>
+      <view class="chip {{kind === 'corrections' ? 'active' : ''}}" data-kind="corrections" bindtap="onTab">纠错</view>
+    </view>
+    <view class="date-row">
+      <picker mode="date" value="{{from}}" data-field="from" bindchange="onDate"><view class="field">{{from || '起始日期'}}</view></picker>
+      <picker mode="date" value="{{to}}" data-field="to" bindchange="onDate"><view class="field">{{to || '结束日期'}}</view></picker>
+      <button size="mini" bindtap="onClearDate">全部</button>
+    </view>
+  </view>
+  <view wx:if="{{kind === 'corrections'}}" class="card">
+    <view class="section-title">家长积分调整</view>
+    <input class="field" type="text" value="{{delta}}" placeholder="分值，如 +2 或 -1" data-field="delta" bindinput="onInput"/>
+    <input class="field" value="{{reason}}" maxlength="120" placeholder="填写调整原因（必填）" data-field="reason" bindinput="onInput"/>
+    <button class="primary-button" disabled="{{busy || loading}}" bindtap="onAdjust">确认调整</button>
+    <view class="tip">仅用于真实记录纠错，不影响已经发放的奖品。</view>
+  </view>
+  <view class="card">
+    <view class="section-title">共 {{total}} 条记录</view>
+    <view wx:if="{{!rows.length && !loading}}" class="tip">暂无记录</view>
+    <block wx:if="{{kind === 'completions'}}">
+      <view wx:for="{{rows}}" wx:key="completionId" class="record">
+        <view class="name">{{item.taskSnapshot.icon}} {{item.taskSnapshot.title}}</view>
+        <view class="tip">{{item.businessDate}} · {{item.reversal ? '已冲正' : '有效完成 +1 分'}}{{item.taskSnapshot.legacy ? ' · 旧版快照' : ''}}</view>
+        <view wx:if="{{item.reversal}}" class="tip">冲正原因：{{item.reversal.reason}}</view>
+        <button wx:elif="{{correctionId !== item.completionId}}" size="mini" class="warn" disabled="{{busy}}" data-completion-id="{{item.completionId}}" bindtap="onSelectCorrection">撤销打卡</button>
+        <view wx:if="{{correctionId === item.completionId}}">
+          <input class="field" value="{{reason}}" maxlength="120" placeholder="填写撤销原因（必填）" data-field="reason" bindinput="onInput"/>
+          <button size="mini" class="warn" disabled="{{busy || loading}}" bindtap="onReverse">确认冲正 -1 分</button>
+          <button size="mini" bindtap="onCancelCorrection" disabled="{{busy}}">取消</button>
+        </view>
+      </view>
+    </block>
+    <block wx:elif="{{kind === 'ledger'}}">
+      <view wx:for="{{rows}}" wx:key="ledgerId" class="record">
+        <view class="name">{{item.label}} <text class="{{item.delta > 0 ? 'positive' : 'negative'}}">{{item.delta > 0 ? '+' : ''}}{{item.delta}} 分</text></view>
+        <view class="tip">{{item.businessDate}} · {{item.actorType === 'parent' ? '家长' : '孩子'}}</view>
+      </view>
+    </block>
+    <block wx:elif="{{kind === 'draws'}}">
+      <view wx:for="{{rows}}" wx:key="drawId" class="record">
+        <view class="name">{{item.prizeIcon}} {{item.prizeName}}</view>
+        <view class="tip">{{item.businessDate}} · {{item.drawStyle === 'wheel' ? '幸运转盘' : '神秘宝箱'}} · -{{item.pointCost}} 分</view>
+        <view wx:if="{{item.prizeDescription}}" class="tip">{{item.prizeDescription}}</view>
+      </view>
+    </block>
+    <block wx:else>
+      <view wx:for="{{rows}}" wx:key="correctionId" class="record">
+        <view class="name">{{item.kind === 'reversal' ? '撤销打卡' : '家长调整'}} · {{item.delta > 0 ? '+' : ''}}{{item.delta}} 分</view>
+        <view class="tip">{{item.businessDate}} · 家长操作</view>
+        <view class="tip">原因：{{item.reason}}</view>
+      </view>
+    </block>
+    <button wx:if="{{hasMore}}" disabled="{{loading || busy}}" bindtap="onMore">加载更多</button>
+    <view wx:if="{{loading}}" class="tip">读取记录中…</view>
+  </view>
+</view>

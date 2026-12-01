@@ -13,6 +13,8 @@ function harness() {
   const files = new Map();
   let failPointer = false;
   let corruptWrite = false;
+  let failWrite = false;
+  let failAccess = false;
   const wx = {
     env: { USER_DATA_PATH: '/user' },
     getStorageSync: (key) => cache.get(key),
@@ -24,12 +26,12 @@ function harness() {
     },
     getFileSystemManager() {
       return {
-        accessSync(path) { if (!files.has(path)) throw new Error('FILE_NOT_FOUND'); },
+        accessSync(path) { if (failAccess) throw new Error('ACCESS_DENIED'); if (!files.has(path)) throw new Error('FILE_NOT_FOUND'); },
         readFileSync(path) {
           if (!files.has(path)) throw new Error('FILE_NOT_FOUND');
           return files.get(path);
         },
-        writeFileSync(path, data) { files.set(path, corruptWrite ? data.slice(0, -1) : data); },
+        writeFileSync(path, data) { if (failWrite) throw new Error('ENOSPC'); files.set(path, corruptWrite ? data.slice(0, -1) : data); },
         unlinkSync(path) { files.delete(path); }
       };
     }
@@ -40,7 +42,9 @@ function harness() {
     cache, files, driver, store,
     newRepository: () => createLocalRepository(createLocalStateStore(createWxFileDriver(() => wx))),
     failPointer: (value) => { failPointer = value; },
-    corruptWrite: (value) => { corruptWrite = value; }
+    corruptWrite: (value) => { corruptWrite = value; },
+    failWrite: (value) => { failWrite = value; },
+    failAccess: (value) => { failAccess = value; }
   };
 }
 
@@ -140,4 +144,76 @@ test('a readable corrupt active file is not reset and can be restored from a val
   assert.equal((await h.newRepository().bootstrap()).children[0].pointBalance, 1);
   const previousSlot = h.cache.get('qmytodo.file-manifest.v1.pre-restore').activeSlot;
   assert.equal(JSON.parse(h.files.get('/user/qmytodo-pre-restore-' + previousSlot + '.json')), '{corrupt');
+});
+
+test('manual manifest repair preserves both old slots and publishes only selected validated backup', async () => {
+  const h = harness();
+  const repo = h.newRepository();
+  await repo.bootstrap();
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const oldSlot0 = h.files.get('/user/qmytodo-main-0.json');
+  const oldSlot1 = h.files.get('/user/qmytodo-main-1.json');
+  const backup = createBackupService(h.store);
+  h.cache.delete(POINTER);
+  assert.equal(backup.getStorageHealth().status, 'unavailable');
+  const candidates = backup.listCandidates();
+  assert.equal(candidates.length, 2);
+  assert.ok(candidates.every((row) => row.valid));
+  const selected = backup.exportCandidate('1');
+  backup.restoreBackup(selected);
+  assert.equal(h.cache.get(POINTER).activeSlot, 2);
+  assert.equal(h.files.get('/user/qmytodo-main-0.json'), oldSlot0);
+  assert.equal(h.files.get('/user/qmytodo-main-1.json'), oldSlot1);
+  assert.equal((await h.newRepository().bootstrap()).children[0].pointBalance, 1);
+  await h.newRepository().checkInTask({ childId: 'child-1', taskId: 'task_bed' });
+  assert.equal(h.cache.get(POINTER).activeSlot, 0);
+  assert.equal(JSON.parse(backup.exportCandidate('saved-0')).data.children[0].pointBalance, 0);
+  assert.equal(backup.getStorageHealth().status, 'healthy');
+});
+
+test('repair failure leaves ambiguous primary files and pointer unchanged', async () => {
+  const h = harness();
+  const repo = h.newRepository();
+  await repo.bootstrap();
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const backup = createBackupService(h.store);
+  const text = backup.exportBackup();
+  const oldSlot0 = h.files.get('/user/qmytodo-main-0.json'), oldSlot1 = h.files.get('/user/qmytodo-main-1.json');
+  h.cache.set(POINTER, { version: 99, activeSlot: 7 });
+  h.failPointer(true);
+  assert.throws(() => backup.restoreBackup(text), /POINTER_WRITE_FAILED/);
+  assert.deepEqual(h.cache.get(POINTER), { version: 99, activeSlot: 7 });
+  assert.equal(h.files.get('/user/qmytodo-main-0.json'), oldSlot0);
+  assert.equal(h.files.get('/user/qmytodo-main-1.json'), oldSlot1);
+  assert.equal(h.files.has('/user/qmytodo-main-2.json'), false);
+  h.failPointer(false);
+  backup.restoreBackup(text);
+  assert.equal(h.cache.get(POINTER).activeSlot, 2);
+});
+
+test('missing active file can be restored from external backup without guessing a slot', async () => {
+  const h = harness();
+  await h.newRepository().bootstrap();
+  const backup = createBackupService(h.store);
+  const text = backup.exportBackup();
+  h.files.delete('/user/qmytodo-main-0.json');
+  await assert.rejects(h.newRepository().bootstrap(), /LOCAL_ACTIVE_FILE_MISSING/);
+  backup.restoreBackup(text);
+  assert.equal(h.cache.get(POINTER).activeSlot, 2);
+  assert.equal(backup.getStorageHealth().status, 'healthy');
+});
+
+test('quota and access errors fail safely without silently creating replacement data', async () => {
+  const h = harness();
+  const repo = h.newRepository();
+  await repo.bootstrap();
+  const before = h.driver.get(STORAGE_KEY);
+  h.failWrite(true);
+  await assert.rejects(repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' }), /LOCAL_STORAGE_FULL/);
+  assert.deepEqual(h.driver.get(STORAGE_KEY), before);
+  const empty = harness();
+  empty.failAccess(true);
+  await assert.rejects(empty.newRepository().bootstrap(), /ACCESS_DENIED/);
+  assert.equal(empty.files.size, 0);
+  assert.equal(empty.cache.has(POINTER), false);
 });
