@@ -37,7 +37,7 @@
 
 ## 开发与测试
 
-- npm test：运行纯业务规则测试。
+- npm test：运行抽奖/积分领域规则测试，以及使用事务模拟器验证幂等、并发余额竞争、库存竞争和失败回滚。
 - npm run check：检查主要 JavaScript 文件语法。
 - GitHub Actions 在 push / pull request 时执行上述检查。
 

@@ -1,4 +1,9 @@
 const api = require('../../services/api');
+const {
+  buildWheelSegments,
+  getWheelTargetRotation,
+  isValidDrawRequestId
+} = require('../../../shared/domain/draw');
 
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -26,12 +31,15 @@ Page({
     isDrawing: false,
     chestOpening: false,
     wheelRotation: 0,
+    wheelBackground: '',
+    wheelSegments: [],
     drawResult: null,
     errorMessage: ''
   },
 
   onLoad(options) {
     this.childId = options && options.childId ? options.childId : '';
+    this._drawInFlight = false;
   },
 
   onShow() {
@@ -51,6 +59,19 @@ Page({
       const result = await api.getRewards(child.childId);
       const style = result.familySettings && result.familySettings.drawStyle === 'wheel' ? 'wheel' : 'chest';
       const eligibility = result.drawEligibility || { canDraw: false, pointCost: 10, remainingPoints: 10 };
+      const prizes = result.prizes || [];
+      const wheel = buildWheelSegments(prizes);
+      const records = result.drawRecords || [];
+      const pendingStorageKey = 'qmytodo.pendingDraw.' + child.childId;
+      const pendingRequestId = wx.getStorageSync(pendingStorageKey);
+      const recoveredRecord = isValidDrawRequestId(pendingRequestId)
+        ? records.find((record) => record.requestId === pendingRequestId)
+        : null;
+
+      if (recoveredRecord || (pendingRequestId && !isValidDrawRequestId(pendingRequestId))) {
+        wx.removeStorageSync(pendingStorageKey);
+      }
+
       let drawHint = '再积累 ' + eligibility.remainingPoints + ' 分就可以抽奖啦';
       if (eligibility.reason === 'DAILY_DRAW_LIMIT_REACHED') drawHint = '今天的抽奖次数已经用完，明天再来吧';
       if (eligibility.reason === 'NO_AVAILABLE_PRIZES') drawHint = '暂时没有可抽取的奖品，请让家长添加奖品';
@@ -62,14 +83,17 @@ Page({
         childId: child.childId,
         points: result.points,
         drawEligibility: eligibility,
-        prizes: result.prizes || [],
-        drawRecords: result.drawRecords || [],
+        prizes,
+        drawRecords: records,
         canManagePrizes: result.actorType === 'parent',
         drawStyle: style,
         drawStyleLabel: style === 'wheel' ? '幸运大转盘' : '神秘宝箱',
         drawButtonLabel: style === 'wheel' ? '开始转盘' : '开启宝箱',
         drawHint,
         canDraw: !!eligibility.canDraw,
+        wheelBackground: wheel.background,
+        wheelSegments: wheel.segments,
+        drawResult: recoveredRecord || this.data.drawResult,
         errorMessage: ''
       });
     } catch (error) {
@@ -81,21 +105,21 @@ Page({
   },
 
   async onDraw() {
-    if (this.data.isDrawing || !this.data.canDraw || !this.data.childId) return;
+    if (this._drawInFlight || this.data.isDrawing || !this.data.canDraw || !this.data.childId) return;
+    this._drawInFlight = true;
+
     const storageKey = 'qmytodo.pendingDraw.' + this.data.childId;
     let requestId = wx.getStorageSync(storageKey);
-    if (!requestId) {
+    if (!isValidDrawRequestId(requestId)) {
       requestId = makeRequestId();
       wx.setStorageSync(storageKey, requestId);
     }
 
     this.setData({
       isDrawing: true,
-      chestOpening: this.data.drawStyle === 'chest',
+      chestOpening: false,
       drawResult: null,
-      wheelRotation: this.data.drawStyle === 'wheel'
-        ? this.data.wheelRotation + 1440 + Math.floor(Math.random() * 360)
-        : this.data.wheelRotation
+      errorMessage: ''
     });
 
     try {
@@ -103,12 +127,46 @@ Page({
         childId: this.data.childId,
         requestId
       });
-      await wait(1800);
+      const record = result && result.record;
+      if (!record) throw new Error('INVALID_DRAW_RESPONSE');
+
+      const style = record.drawStyle === 'wheel' ? 'wheel' : 'chest';
+      if (style === 'wheel') {
+        let targetRotation = getWheelTargetRotation(
+          this.data.wheelRotation,
+          record.prizeId,
+          this.data.wheelSegments
+        );
+        if (targetRotation === null) {
+          // The prize pool may have changed after the page was loaded. Keep the
+          // confirmed server result, but do not fabricate a segment mapping.
+          targetRotation = this.data.wheelRotation + 1800;
+        }
+        this.setData({
+          drawStyle: style,
+          drawStyleLabel: '幸运大转盘',
+          drawButtonLabel: '开始转盘',
+          wheelRotation: targetRotation,
+          chestOpening: false
+        });
+        await wait(2300);
+      } else {
+        this.setData({
+          drawStyle: style,
+          drawStyleLabel: '神秘宝箱',
+          drawButtonLabel: '开启宝箱',
+          chestOpening: true
+        });
+        await wait(1800);
+      }
+
+      // Clear the pending key only after the server has returned a valid,
+      // persisted record. If the response is lost, retrying reuses this key.
       wx.removeStorageSync(storageKey);
       this.setData({
         isDrawing: false,
         chestOpening: false,
-        drawResult: result.record || null
+        drawResult: record
       });
       await this.loadRewards();
     } catch (error) {
@@ -128,6 +186,8 @@ Page({
         chestOpening: false,
         errorMessage: this.messageForError(error)
       });
+    } finally {
+      this._drawInFlight = false;
     }
   },
 
@@ -151,6 +211,7 @@ Page({
       DAILY_DRAW_LIMIT_REACHED: '今天的抽奖次数已经用完啦',
       NO_AVAILABLE_PRIZES: '暂时没有可抽取的奖品，请让家长添加奖品',
       INVALID_DRAW_REQUEST: '抽奖请求无效，请重新操作',
+      INVALID_DRAW_RESPONSE: '抽奖结果暂未确认，请重试以恢复本次结果',
       CLOUD_NOT_READY: '云端尚未配置，请先使用本地演示模式',
       DRAW_FAILED: '抽奖暂时失败，请使用同一次抽奖请求重试'
     };

@@ -9,6 +9,11 @@ const DEFAULT_DRAW_RULES = {
   dailyDrawLimit: 1
 };
 
+const WHEEL_COLORS = [
+  '#F7D98D', '#BDE7D0', '#C9DDF8', '#F5C9D4',
+  '#E2D4F7', '#F4C9A8', '#B8E0E8', '#F1D5A8'
+];
+
 function positiveInteger(value, fallback, maximum) {
   const number = Number(value);
   if (!Number.isInteger(number) || number < 1 || number > maximum) return fallback;
@@ -117,6 +122,9 @@ function calculateDrawBalances(options) {
   const dailyBase = getDailyPoints(child, businessDate);
   const previousDailyDrawCount = getDailyDrawCount(child, businessDate);
 
+  // pointBalance is the shared available balance; dailyPointBalance is the
+  // same-day subset. A draw consumes from both so mode switching cannot
+  // make already-spent points available a second time.
   const balances = {
     pointBalance: Math.max(0, Number(child.pointBalance || 0) - pointCost),
     dailyPointDate: businessDate,
@@ -131,14 +139,73 @@ function calculateDrawBalances(options) {
   return balances;
 }
 
+function isValidDrawRequestId(value) {
+  const requestId = String(value || '').trim();
+  return requestId.length > 0
+    && requestId.length <= 80
+    && /^[A-Za-z0-9._:-]+$/.test(requestId);
+}
+
+function buildWheelSegments(prizes) {
+  const candidates = getAvailablePrizes(prizes);
+  const totalWeight = candidates.reduce((total, prize) => total + Number(prize.weight), 0);
+  if (!totalWeight) {
+    return {
+      background: 'conic-gradient(#F7D98D 0deg 45deg, #BDE7D0 45deg 90deg, #C9DDF8 90deg 135deg, #F5C9D4 135deg 180deg, #E2D4F7 180deg 225deg, #F7D98D 225deg 270deg, #BDE7D0 270deg 315deg, #C9DDF8 315deg 360deg)',
+      segments: [],
+      totalWeight: 0
+    };
+  }
+
+  let accumulatedWeight = 0;
+  const segments = candidates.map((prize, index) => {
+    const startAngle = accumulatedWeight / totalWeight * 360;
+    accumulatedWeight += Number(prize.weight);
+    const endAngle = accumulatedWeight / totalWeight * 360;
+    return {
+      prizeId: prize.prizeId,
+      index,
+      color: WHEEL_COLORS[index % WHEEL_COLORS.length],
+      startAngle,
+      endAngle,
+      centerAngle: (startAngle + endAngle) / 2
+    };
+  });
+
+  const stops = segments.map((segment) => (
+    segment.color + ' ' + segment.startAngle.toFixed(4) + 'deg ' + segment.endAngle.toFixed(4) + 'deg'
+  ));
+
+  return {
+    background: 'conic-gradient(' + stops.join(', ') + ')',
+    segments,
+    totalWeight
+  };
+}
+
+function getWheelTargetRotation(currentRotation, prizeId, segments) {
+  const segment = (segments || []).find((item) => item.prizeId === prizeId);
+  if (!segment) return null;
+
+  const current = Math.max(0, Number(currentRotation) || 0);
+  const nextFullTurn = Math.ceil((current + 1) / 360) * 360;
+  // Four full turns plus the offset that places the selected weighted segment
+  // under the fixed top pointer.
+  return Number((nextFullTurn + 1440 - segment.centerAngle).toFixed(3));
+}
+
 module.exports = {
   POINT_MODES,
   DEFAULT_DRAW_RULES,
+  WHEEL_COLORS,
   getDrawRules,
   getDailyPoints,
   getDailyDrawCount,
   getDrawEligibility,
   getAvailablePrizes,
   selectWeightedPrize,
-  calculateDrawBalances
+  calculateDrawBalances,
+  isValidDrawRequestId,
+  buildWheelSegments,
+  getWheelTargetRotation
 };
