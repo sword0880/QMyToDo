@@ -2,6 +2,8 @@
 .card { margin-bottom: 24rpx; padding: 32rpx; border-radius: 28rpx; background: #fff; }
 .section-title { font-size: 34rpx; font-weight: 700; color: #253b58; }
 .description { margin: 22rpx 0; color: #64748b; font-size: 28rpx; line-height: 1.7; }
+.mode-status { display: inline-block; margin-top: 18rpx; padding: 10rpx 18rpx; border-radius: 16rpx; background: #dff3e8; color: #24533e; font-size: 26rpx; font-weight: 700; }
+.field-label { color: #253b58; font-size: 25rpx; font-weight: 600; }
 .primary-button, .restore-button, .secondary-button { margin-top: 22rpx; border-radius: 22rpx; font-size: 30rpx; }
 .primary-button { background: #bde7d0; color: #24533e; }
 .restore-button { background: #f7d98d; color: #704c18; }

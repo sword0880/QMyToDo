@@ -56,17 +56,30 @@ function createCloudFamilyStore(db) {
       const pages = await readRows(COLLECTIONS.history, { datasetId: head.datasetId, kind }, 'page', Math.ceil(count / PAGE_ROWS));
       state[kind] = [];
       pages.forEach((row, page) => {
-        const items = JSON.parse(row.rows);
-        const expected = Math.min(PAGE_ROWS, count - page * PAGE_ROWS);
-        // Later commits may append to this snapshot's tail page. The head's
-        // count fixes the readable prefix at the revision we requested.
-        if (row.page !== page || !Array.isArray(items) || items.length < expected || items.length > PAGE_ROWS) {
-          throw new Error('CLOUD_DATA_INCOMPLETE');
-        }
-        state[kind].push(...items.slice(0, expected));
+        state[kind].push(...unpackPage(row, page, count));
       });
     }));
     return state;
+  }
+
+  function unpackPage(row, page, count) {
+    const items = row && JSON.parse(row.rows);
+    const expected = Math.min(PAGE_ROWS, count - page * PAGE_ROWS);
+    // A later commit may append to this same page. The captured head fixes its readable prefix.
+    if (!row || row.page !== page || !Array.isArray(items) || items.length < expected || items.length > PAGE_ROWS) {
+      throw new Error('CLOUD_DATA_INCOMPLETE');
+    }
+    return items.slice(0, expected);
+  }
+
+  async function readExportPage(head, kind, page) {
+    if (!HISTORY.includes(kind)) throw new Error('INVALID_CLOUD_EXPORT_PAGE');
+    const count = head.counts[kind];
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(page) || page < 0 || page >= Math.ceil(count / PAGE_ROWS)) {
+      throw new Error('INVALID_CLOUD_EXPORT_PAGE');
+    }
+    const row = await read(db, COLLECTIONS.history, documentId(head.datasetId, kind, page));
+    return unpackPage(row, page, count);
   }
 
   function* changedPages(datasetId, state, counts) {
@@ -207,7 +220,7 @@ function createCloudFamilyStore(db) {
     }
   }
 
-  return { getHead, readState, writeRevision, publish, beginImport, putPart, readImport, cancelImport, removeImportParts };
+  return { getHead, readState, readExportPage, writeRevision, publish, beginImport, putPart, readImport, cancelImport, removeImportParts };
 }
 
-module.exports = { createCloudFamilyStore, COLLECTIONS, documentId };
+module.exports = { createCloudFamilyStore, COLLECTIONS, documentId, PAGE_ROWS };

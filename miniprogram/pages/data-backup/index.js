@@ -1,7 +1,7 @@
 const backup = require('../../services/local-backup');
 const { parentPage } = require('../../services/parent-page');
 const { parentPin, pinError } = require('../../services/parent-pin');
-const { cloudCutover, cutoverStorage } = require('../../services/repositories/index');
+const { getCloudCutover, storageMode, setCloudEnvironment } = require('../../services/repositories/index');
 
 function call(api, options) {
   return new Promise((resolve, reject) => api(Object.assign({}, options, { success: resolve, fail: reject })));
@@ -9,7 +9,7 @@ function call(api, options) {
 
 Page(parentPage({
   data: { busy: false, health: null, healthLabel: '', candidates: [], annualFiles: [], annualImportCount: 0,
-    pinEnabled: false, confirmingClear: false, clearError: '', cloudEnabled: !!cloudCutover, cloudPhase: '', cloudSummary: null },
+    pinEnabled: false, confirmingClear: false, clearError: '', cloudEnvId: '', cloudPhase: '', cloudSummary: null },
   onShow() {
     this.refreshHealth();
     this.refreshCloudPhase();
@@ -18,8 +18,8 @@ Page(parentPage({
   },
   refreshCloudPhase() {
     try {
-      const marker = cutoverStorage.read();
-      this.setData({ cloudPhase: marker ? marker.phase : '' });
+      const { phase, envId } = storageMode();
+      this.setData({ cloudPhase: phase, cloudEnvId: envId });
     } catch (error) {
       this.setData({ cloudPhase: 'unavailable', cloudError: '无法核验云端迁移记录，请检查当前版本和环境。' });
     }
@@ -159,15 +159,27 @@ Page(parentPage({
     if (!this.data.busy) wx.navigateTo({ url: '/pages/parent-pin/index' });
   },
 
+  onSaveCloudEnvironment(event) {
+    if (!this.data.parentOpen || this.data.busy || this.data.cloudPhase) return;
+    try {
+      setCloudEnvironment(event.detail.value.envId);
+      this.refreshCloudPhase();
+      this.setData({ cloudError: '' });
+    } catch (error) {
+      this.setData({ cloudError: error.message === 'INVALID_CLOUD_ENV'
+        ? '请输入有效的 CloudBase 环境 ID。' : '保存环境 ID 失败，请稍后重试。' });
+    }
+  },
+
   async runCloudOperation(operation, confirmation) {
-    if (!this.data.parentOpen || !cloudCutover || this.data.busy) return;
+    if (!this.data.parentOpen || !this.data.cloudEnvId || this.data.busy) return;
     this.setData({ busy: true, cloudError: '' });
     try {
       if (confirmation) {
         const answer = await call((options) => wx.showModal(options), confirmation);
         if (!answer.confirm) return;
       }
-      await operation();
+      await operation(getCloudCutover());
     } catch (error) {
       const messages = {
         CLOUD_FAMILY_REQUIRED: '当前微信账号还没有云端家庭。',
@@ -175,6 +187,9 @@ Page(parentPage({
         CLOUD_UNAVAILABLE: '云端暂时无法连接，可以稍后重试。',
         CLOUD_ENV_MISMATCH: '当前配置和迁移记录的云环境不一致。',
         CLOUD_IMPORT_SOURCE_MISMATCH: '本机资料与已校验的迁移快照不一致，请检查备份。',
+        CLOUD_EXPORT_CHANGED: '下载时云端资料有更新，请重试以取得同一版本的数据。',
+        CLOUD_RETURN_ALREADY_SAVED: '云端资料已保存到本机，请继续切换。',
+        LOCAL_STORAGE_FULL: '本机空间不足，资料未切换，请释放空间后重试。',
         CLOUD_PUBLISH_PENDING: '云端发布结果待确认，请点击继续切换。',
         CLOUD_APP_NOT_CONFIGURED: '云函数 AppID 尚未配置。'
       };
@@ -188,19 +203,19 @@ Page(parentPage({
   onStageCloud() {
     const confirmation = this.data.cloudPhase ? null : {
       title: '上传家庭资料到云端？',
-      content: '请先导出备份。继续后，本机资料会暂时只读，当前家庭资料会上传到配置的 CloudBase 环境供你核对。',
+      content: '请先导出备份。继续后，本机资料会暂时只读，并上传到 CloudBase 环境 ' + this.data.cloudEnvId + ' 供你核对。',
       confirmText: '已备份'
     };
-    return this.runCloudOperation(async () => {
-      const summary = await cloudCutover.stage('migration-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000));
+    return this.runCloudOperation(async (cutover) => {
+      const summary = await cutover.stage('migration-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000));
       this.setData({ cloudSummary: summary });
     }, confirmation);
   },
 
   onPublishCloud() {
     if (!this.data.cloudSummary && this.data.cloudPhase !== 'publishing') return;
-    return this.runCloudOperation(async () => {
-      await cloudCutover.publish();
+    return this.runCloudOperation(async (cutover) => {
+      await cutover.publish();
       this.discardBackupSelection();
       this.setData({ cloudSummary: null });
       wx.reLaunch({ url: '/pages/home/index' });
@@ -212,15 +227,15 @@ Page(parentPage({
   },
 
   onCancelCloud() {
-    return this.runCloudOperation(async () => {
-      await cloudCutover.cancel();
+    return this.runCloudOperation(async (cutover) => {
+      await cutover.cancel();
       this.setData({ cloudSummary: null });
     });
   },
 
   onConnectCloud() {
-    return this.runCloudOperation(async () => {
-      await cloudCutover.connectExisting();
+    return this.runCloudOperation(async (cutover) => {
+      await cutover.connectExisting();
       this.discardBackupSelection();
       wx.reLaunch({ url: '/pages/home/index' });
     }, {
@@ -228,6 +243,23 @@ Page(parentPage({
       content: '使用当前微信账号已保存的云端家庭。此设备的旧资料会保留为只读副本，两份资料不会合并。',
       confirmText: '连接云端'
     });
+  },
+
+  onReturnOffline() {
+    const continuation = this.data.cloudPhase === 'returning';
+    return this.runCloudOperation(async (cutover) => {
+      await cutover.returnOffline();
+      this.discardBackupSelection();
+      wx.reLaunch({ url: '/pages/home/index' });
+    }, continuation ? null : {
+      title: '切换到离线模式？',
+      content: '需要联网下载并核对云端家庭资料。切换后，这台手机的新记录会保存在本机。',
+      confirmText: '切换离线'
+    });
+  },
+
+  onCancelReturn() {
+    return this.runCloudOperation((cutover) => cutover.cancelReturn());
   },
 
   onStartClear() {

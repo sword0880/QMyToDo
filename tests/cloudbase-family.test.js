@@ -200,17 +200,25 @@ test('cancel removes unpublished import parts and allows a new request', async (
 
 function phone(invoke) {
   const cache = new Map();
+  let failRemove = false;
   const wx = {
     getStorageSync: (key) => cache.get(key),
     setStorageSync: (key, value) => cache.set(key, structuredClone(value)),
-    removeStorageSync: (key) => cache.delete(key)
+    removeStorageSync(key) {
+      if (failRemove) throw new Error('MOCK_STORAGE_FAILURE');
+      cache.delete(key);
+    }
   };
   const storage = createCloudCutoverStorage(() => wx);
   const state = new Map();
   const localStore = createLocalStateStore({ get: (key) => state.get(key), has: (key) => state.has(key),
-    set: (key, value) => state.set(key, structuredClone(value)) }, () => !storage.read());
+    set: (key, value) => state.set(key, structuredClone(value)) }, () => !storage.read(), (returnId) => {
+    const marker = storage.read();
+    return marker && marker.phase === 'returning' && marker.returnId === returnId;
+  });
   return { storage, localStore, localRepository: createLocalRepository(localStore),
-    cutover: createCloudCutover({ localStore, storage, envId: 'test-env', invoke }) };
+    cutover: createCloudCutover({ localStore, storage, envId: 'test-env', invoke }),
+    failRemovingMarker: (value) => { failRemove = value; } };
 }
 
 test('cutover freezes local writes and resumes an ambiguous cloud publish without falling back', async () => {
@@ -277,29 +285,101 @@ test('the application repository stays local until the cloud cutover is committe
     getStorageSync: (key) => cache.get(key),
     setStorageSync: (key, value) => cache.set(key, structuredClone(value)),
     getStorageInfoSync: () => ({ keys: [...cache.keys()] }),
+    removeStorageSync: (key) => cache.delete(key),
     getFileSystemManager: () => ({
       accessSync(path) { if (!files.has(path)) throw new Error('FILE_NOT_FOUND'); },
       readFileSync: (path) => files.get(path),
       writeFileSync: (path, text) => files.set(path, text)
     })
   };
-  config.cloudEnvironmentId = 'test-env';
+  config.cloudEnvironmentId = '';
   delete require.cache[moduleId];
   try {
-    const { repository, cloudCutover } = require(moduleId);
+    const { repository, getCloudCutover, storageMode, setCloudEnvironment } = require(moduleId);
     const initial = await repository.bootstrap();
     assert.match(initial.familyId, /^local-family-/);
     assert.equal(account.initialized(), 0);
+    assert.deepEqual(storageMode(), { phase: '', envId: '' });
+    assert.throws(() => setCloudEnvironment('https://not-an-env'), /INVALID_CLOUD_ENV/);
+    setCloudEnvironment(' test-env ');
+    assert.deepEqual(storageMode(), { phase: '', envId: 'test-env' });
+    assert.equal((await repository.bootstrap()).familyId, initial.familyId);
+    assert.equal(account.initialized(), 0);
+    const cloudCutover = getCloudCutover();
     await cloudCutover.stage('device-runtime-01');
     assert.equal((await repository.bootstrap()).familyId, initial.familyId);
     const migrated = await cloudCutover.publish();
     assert.equal((await repository.bootstrap()).familyId, migrated.familyId);
+    assert.throws(() => setCloudEnvironment('other-env'), /CLOUD_ENV_LOCKED/);
+    await repository.checkInTask({ childId: 'child-1', taskId: 'task_bed', requestId: 'runtime-cloud-first' });
+    const callFunction = account.cloud.callFunction;
     account.cloud.callFunction = async () => { throw new Error('offline'); };
     await assert.rejects(repository.bootstrap(), /CLOUD_UNAVAILABLE/);
+    account.cloud.callFunction = callFunction;
+    await cloudCutover.returnOffline();
+    assert.deepEqual(storageMode(), { phase: '', envId: 'test-env' });
+    account.cloud.callFunction = async () => { throw new Error('offline'); };
+    const child = (await repository.getDashboard('child-1')).child;
+    assert.equal(child.pointBalance, 1);
+    await repository.checkInTask({ childId: 'child-1', taskId: 'task_wakeup', requestId: 'runtime-offline-later' });
+    assert.equal((await repository.getDashboard('child-1')).points.points, 2);
   } finally {
     delete global.wx;
     config.cloudEnvironmentId = originalEnvironment;
     if (originalModule) require.cache[moduleId] = originalModule;
     else delete require.cache[moduleId];
   }
+});
+
+test('returning offline rejects mixed cloud revisions and can retry or cancel', async () => {
+  const h = harness(), owner = h.client('parent'), other = h.client('other');
+  const family = await owner.call('initializeFamily');
+  await other.call('initializeFamily');
+  await assert.rejects(other.call('exportManifest', {}, family.familyId), /CLOUD_FAMILY_MISMATCH/);
+  await assert.rejects(owner.call('exportManifest', {}), /CLOUD_FAMILY_MISMATCH/);
+  const first = { childId: 'child-1', taskId: 'task_bed', requestId: 'cloud-export-first' };
+  const second = { childId: 'child-2', taskId: 'task_wakeup', requestId: 'cloud-export-second' };
+  await owner.repository.checkInTask(first);
+  let changeCloud = true;
+  const device = phone(async (operation, args, expectedFamilyId) => {
+    if (operation === 'finishExport' && changeCloud) {
+      changeCloud = false;
+      await owner.repository.checkInTask(second);
+    }
+    return owner.call(operation, args, expectedFamilyId);
+  });
+  await device.localRepository.updateChildProfile({ childId: 'child-1', nickname: '原本机资料' });
+  await device.cutover.connectExisting();
+  await assert.rejects(device.cutover.returnOffline(), /CLOUD_EXPORT_CHANGED/);
+  assert.equal(device.storage.read().phase, 'returning');
+  assert.equal((await device.localRepository.bootstrap()).children[0].nickname, '原本机资料');
+  await device.cutover.cancelReturn();
+  assert.equal(device.storage.read().phase, 'active');
+  await device.cutover.returnOffline();
+  assert.equal(device.storage.read(), null);
+  assert.equal(device.localStore.readPrevious().children[0].nickname, '原本机资料');
+  assert.deepEqual((await device.localRepository.bootstrap()).children.map(({ pointBalance }) => pointBalance), [1, 1]);
+});
+
+test('a saved local copy completes a pending return without contacting CloudBase again', async () => {
+  const h = harness(), owner = h.client('parent');
+  await owner.call('initializeFamily');
+  await owner.repository.checkInTask({ childId: 'child-1', taskId: 'task_bed', requestId: 'downloaded-once' });
+  let connected = true;
+  const device = phone((...args) => {
+    if (!connected) throw new Error('CLOUD_UNAVAILABLE');
+    return owner.call(...args);
+  });
+  await device.localRepository.updateChildProfile({ childId: 'child-1', nickname: '切换前副本' });
+  await device.cutover.connectExisting();
+  device.failRemovingMarker(true);
+  await assert.rejects(device.cutover.returnOffline(), /MOCK_STORAGE_FAILURE/);
+  assert.equal(device.storage.read().phase, 'returning');
+  await assert.rejects(device.cutover.cancelReturn(), /CLOUD_RETURN_ALREADY_SAVED/);
+  connected = false;
+  device.failRemovingMarker(false);
+  await device.cutover.returnOffline();
+  assert.equal(device.storage.read(), null);
+  assert.equal((await device.localRepository.getDashboard('child-1')).points.points, 1);
+  assert.equal(device.localStore.readPrevious().children[0].nickname, '切换前副本');
 });

@@ -1,4 +1,4 @@
-const { documentId } = require('./store');
+const { documentId, PAGE_ROWS } = require('./store');
 
 const CHILD_QUERIES = new Set(['getDashboard', 'getRewards']);
 const BUSINESS_OPERATIONS = new Set(['bootstrap', 'getDashboard', 'getRewards', 'checkInTask', 'managePrizes', 'drawPrize',
@@ -121,6 +121,20 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
     throw new Error('CLOUD_WRITE_CONFLICT');
   }
 
+  async function exportFamily(ownerId, expectedFamilyId, operation, args) {
+    const head = await store.getHead(ownerId);
+    if (!head) throw new Error('CLOUD_FAMILY_REQUIRED');
+    if (head.familyId !== expectedFamilyId) throw new Error('CLOUD_FAMILY_MISMATCH');
+    const { familyId, revision } = head;
+    if (operation === 'exportManifest') {
+      return { familyId, revision, header: head.header, counts: head.counts, pageRows: PAGE_ROWS };
+    }
+    if (args.revision !== revision) throw new Error('CLOUD_EXPORT_CHANGED');
+    if (operation === 'finishExport') return { familyId, revision };
+    const { kind, page } = args;
+    return { familyId, revision, kind, page, rows: await store.readExportPage(head, kind, page) };
+  }
+
   return async (event, context) => {
     try {
       if (!expectedAppId || !/^wx[0-9a-f]{16}$/.test(expectedAppId)) throw new Error('CLOUD_APP_NOT_CONFIGURED');
@@ -138,6 +152,8 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
         result = await runBusinessOperation(ownerId, 'bootstrap', {});
       } else if (BUSINESS_OPERATIONS.has(operation)) {
         result = await runBusinessOperation(ownerId, operation, args, event.expectedFamilyId);
+      } else if (['exportManifest', 'exportPage', 'finishExport'].includes(operation)) {
+        result = await exportFamily(ownerId, event.expectedFamilyId, operation, args);
       } else if (['beginImport', 'putImportPart', 'verifyImport', 'publishImport', 'cancelImport'].includes(operation)) {
         result = await handleImport(ownerId, operation, args);
       } else throw new Error('UNKNOWN_CLOUD_OPERATION');

@@ -83,6 +83,7 @@
         <button size="mini" bindtap="onOpenFamilySettings">积分与奖品</button>
         <button size="mini" bindtap="onOpenHistory">记录与纠错</button>
         <button size="mini" bindtap="onOpenParentPin">家长 PIN</button>
+        <button size="mini" bindtap="onOpenDataBackup">存储模式</button>
       </view>
     </view>
     <view class="task-section">
@@ -115,6 +116,6 @@
   </block>
   <view class="card backup-entry" bindtap="onOpenDataBackup">
     <view class="section-title">💾 数据备份与恢复</view>
-    <view class="subtitle">仅存于本机，换手机前请备份 ›</view>
+    <view class="subtitle">管理存储模式和本机备份 ›</view>
   </view>
 </view>

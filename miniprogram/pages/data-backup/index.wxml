@@ -1,28 +1,39 @@
 <import src="../../templates/parent-lock.wxml" />
 <template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
 <view wx:else class="page">
-  <view wx:if="{{cloudEnabled || cloudPhase}}" class="card">
-    <view class="section-title">云端迁移</view>
-    <view wx:if="{{cloudPhase === 'active'}}" class="description">云端家庭已启用。下方可导出迁移前的本机资料。</view>
-    <view wx:elif="{{cloudPhase}}" class="description">迁移期间本机资料暂时只读。完成对账后即可确认切换。</view>
-    <view wx:else class="description">把两个孩子的家庭资料导入 CloudBase。开始前请先导出一份本机备份。</view>
+  <view class="card">
+    <view class="section-title">存储模式</view>
+    <view class="mode-status" aria-role="status">{{cloudPhase === 'unavailable' ? '存储状态待核验' : (cloudPhase === 'active' || cloudPhase === 'returning' ? '当前使用 CloudBase 模式' : '当前使用离线模式')}}</view>
+    <view wx:if="{{cloudPhase === 'active'}}" class="description">正在使用云端家庭。环境 {{cloudEnvId}}。下方可导出迁移前的本机资料。</view>
+    <view wx:elif="{{cloudPhase === 'returning'}}" class="description">正在切换到离线模式，完成本机保存后即可继续使用。</view>
+    <view wx:elif="{{cloudPhase && cloudPhase !== 'unavailable'}}" class="description">迁移期间本机资料暂时只读。完成对账后即可确认切换。</view>
+    <block wx:elif="{{!cloudPhase}}">
+      <view class="description">离线模式将资料保存在这台手机。接入 CloudBase 后，同一微信账号可在多台设备使用云端家庭。</view>
+      <form bindsubmit="onSaveCloudEnvironment">
+        <view class="field-label">CloudBase 环境 ID</view>
+        <input class="parent-pin-field" name="envId" value="{{cloudEnvId}}" placeholder="输入已部署的云环境 ID" maxlength="80" disabled="{{busy}}" />
+        <button class="secondary-button" form-type="submit" disabled="{{busy}}">保存环境 ID</button>
+      </form>
+    </block>
     <block wx:if="{{cloudSummary}}">
       <view class="description">已核对 {{cloudSummary.counts.children}} 位孩子、{{cloudSummary.counts.tasks}} 项事项、{{cloudSummary.counts.prizes}} 项奖品。</view>
       <view class="description">{{cloudSummary.counts.completions}} 条打卡、{{cloudSummary.counts.pointLedger}} 条积分流水、{{cloudSummary.counts.corrections}} 条纠错、{{cloudSummary.counts.drawRecords}} 条抽奖记录。</view>
       <view wx:for="{{cloudSummary.balances}}" wx:key="childId" class="description">{{item.nickname}} · 累计剩余 {{item.pointBalance}} 分</view>
     </block>
     <view wx:if="{{cloudError}}" class="parent-pin-error" aria-role="alert">{{cloudError}}</view>
-    <button wx:if="{{cloudEnabled && (!cloudPhase || cloudPhase === 'staging' || (cloudPhase === 'verified' && !cloudSummary))}}" class="secondary-button" bindtap="onStageCloud" disabled="{{busy}}">{{cloudPhase ? '继续迁移与核对' : '开始迁移'}}</button>
-    <button wx:if="{{cloudEnabled && (cloudSummary || cloudPhase === 'publishing')}}" class="primary-button" bindtap="onPublishCloud" disabled="{{busy}}">{{cloudPhase === 'publishing' ? '继续切换' : '切换到云端'}}</button>
-    <button wx:if="{{cloudEnabled && (cloudPhase === 'staging' || cloudPhase === 'verified')}}" class="secondary-button" bindtap="onCancelCloud" disabled="{{busy}}">取消迁移</button>
-    <button wx:if="{{cloudEnabled && !cloudPhase}}" class="secondary-button" bindtap="onConnectCloud" disabled="{{busy}}">连接已有云端家庭</button>
+    <button wx:if="{{cloudEnvId && (!cloudPhase || cloudPhase === 'staging' || (cloudPhase === 'verified' && !cloudSummary))}}" class="secondary-button" bindtap="onStageCloud" disabled="{{busy}}">{{cloudPhase ? '继续迁移与核对' : '迁移本机家庭到 CloudBase'}}</button>
+    <button wx:if="{{cloudPhase === 'publishing' || (cloudPhase === 'verified' && cloudSummary)}}" class="primary-button" bindtap="onPublishCloud" disabled="{{busy}}">{{cloudPhase === 'publishing' ? '继续切换' : '切换到云端'}}</button>
+    <button wx:if="{{cloudPhase === 'staging' || cloudPhase === 'verified'}}" class="secondary-button" bindtap="onCancelCloud" disabled="{{busy}}">取消迁移</button>
+    <button wx:if="{{cloudEnvId && !cloudPhase}}" class="secondary-button" bindtap="onConnectCloud" disabled="{{busy}}">连接已有云端家庭</button>
+    <button wx:if="{{cloudPhase === 'active' || cloudPhase === 'returning'}}" class="secondary-button" bindtap="onReturnOffline" loading="{{cloudPhase === 'returning' && busy}}" disabled="{{busy}}">{{cloudPhase === 'returning' ? '继续切换到离线' : '切换到离线模式'}}</button>
+    <button wx:if="{{cloudPhase === 'returning'}}" class="secondary-button" bindtap="onCancelReturn" disabled="{{busy}}">取消切换</button>
   </view>
   <view class="card">
     <view class="section-title">💾 本地数据备份</view>
     <view class="description">{{healthLabel}}</view>
     <button class="secondary-button" disabled="{{busy}}" bindtap="onShowCandidates">查看本地恢复候选（高级）</button>
     <view wx:if="{{health.warning}}" class="description">历史较多，推荐使用分年备份，单个文件上限 32 MB。</view>
-    <view class="description">第一阶段不使用云服务，所有孩子档案、任务、积分、奖品和抽奖记录均保存在当前手机。换机、清理微信数据或卸载前请导出备份文件，并妥善保存。</view>
+    <view class="description">{{cloudPhase === 'active' || cloudPhase === 'returning' ? '本区导出的是本机副本。' : '换机、清理微信数据或卸载前请导出本机备份，并妥善保存。'}}</view>
     <button class="primary-button" bindtap="onExport" disabled="{{busy}}" loading="{{busy}}">导出 JSON 备份（单文件）</button>
     <button class="secondary-button" bindtap="onPrepareAnnual" disabled="{{busy}}">准备分年 JSON 备份</button>
     <view wx:if="{{annualFiles.length}}" class="description">请保存同一批次的索引文件和全部年度文件。单独年度文件不能整库恢复。</view>

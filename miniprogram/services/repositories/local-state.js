@@ -188,7 +188,7 @@ function migrateLegacy(raw) {
   return { state, migrated: true };
 }
 
-function createLocalStateStore(driver, isWritable = () => true) {
+function createLocalStateStore(driver, isWritable = () => true, canReturnFromCloud = () => false) {
   function requireWritable() {
     if (!isWritable()) throw new Error('LOCAL_MIGRATION_READ_ONLY');
   }
@@ -230,8 +230,12 @@ function createLocalStateStore(driver, isWritable = () => true) {
   }
   function replace(snapshot) {
     requireWritable();
+    return replaceSnapshot(snapshot, newStorageGeneration());
+  }
+  function replaceSnapshot(snapshot, generation) {
     const next = clone(snapshot);
     validateState(next, true);
+    next.storageGeneration = generation;
     let rawPrevious;
     try { rawPrevious = driver.get(STORAGE_KEY); }
     catch (error) {
@@ -239,15 +243,32 @@ function createLocalStateStore(driver, isWritable = () => true) {
       // Never guess which slot committed. Preserve all readable candidate
       // bytes before explicitly publishing the user's already validated backup.
       driver.set(PRE_RESTORE_KEY, driver.captureRecovery(STORAGE_KEY));
-      next.storageGeneration = newStorageGeneration();
       driver.recover(STORAGE_KEY, clone(next));
       return clone(next);
     }
     // If the recovery copy fails (e.g. quota), do not overwrite live data.
     if (!isMissing(STORAGE_KEY, rawPrevious)) driver.set(PRE_RESTORE_KEY, clone(rawPrevious));
-    next.storageGeneration = newStorageGeneration();
     driver.set(STORAGE_KEY, clone(next));
     return clone(next);
+  }
+  function requireCloudReturn(generation) {
+    if (!canReturnFromCloud(generation)) throw new Error('LOCAL_MIGRATION_READ_ONLY');
+  }
+  function hasCloudSnapshot(generation) {
+    requireCloudReturn(generation);
+    let raw;
+    try { raw = driver.get(STORAGE_KEY); }
+    catch (error) {
+      if (['INVALID_LOCAL_MANIFEST', 'LOCAL_ACTIVE_FILE_MISSING', 'LOCAL_ACTIVE_PARTITION_INVALID'].includes(error.message)) return false;
+      throw error;
+    }
+    if (!raw || raw.storageGeneration !== generation) return false;
+    validateState(raw, true);
+    return true;
+  }
+  function restoreCloudSnapshot(snapshot, generation) {
+    requireCloudReturn(generation);
+    return replaceSnapshot(snapshot, generation);
   }
   function readPrevious() {
     const raw = driver.get(PRE_RESTORE_KEY);
@@ -274,7 +295,7 @@ function createLocalStateStore(driver, isWritable = () => true) {
     validateState(next, true);
     driver.clearFamilyData(next);
   }
-  return { query, transact, replace, readPrevious, recoveryCandidates, clearFamilyData };
+  return { query, transact, replace, readPrevious, recoveryCandidates, clearFamilyData, hasCloudSnapshot, restoreCloudSnapshot };
 }
 
 function createWxDriver() {

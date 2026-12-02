@@ -34,7 +34,7 @@
 
 ## 第二阶段：CloudBase
 
-已实现家长端 CloudBaseRepository、版本化迁移和同账号换机连接。默认使用本机存储。配置测试环境后，家长可在「数据备份与恢复」上传资料、核对并确认切换。云端接入仍待测试环境部署和真机验收。 [CloudBase 测试环境](docs/CLOUDBASE_TEST_SETUP.md)
+默认使用离线模式。家长可在「家长管理 → 存储模式」配置 CloudBase 环境 ID，迁移本机资料或连接已有云端家庭。切回离线时会下载并核对云端资料。云端接入仍待测试环境部署和真机验收。 [CloudBase 测试环境](docs/CLOUDBASE_TEST_SETUP.md)
 
 ## 第一阶段尚未完成
 

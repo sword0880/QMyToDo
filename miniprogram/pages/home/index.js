@@ -232,6 +232,7 @@ Page({
       CLOUD_UNAVAILABLE: '暂时无法连接云端家庭，请检查网络后重试',
       CLOUD_FAMILY_MISMATCH: '当前微信账号与已切换的家庭不一致',
       CLOUD_ENV_MISMATCH: '当前版本的云环境与已切换的家庭不一致',
+      CLOUD_RETURN_IN_PROGRESS: '正在切换到离线模式，请进入数据备份与恢复继续操作',
       LOCAL_STORAGE_FULL: '本地空间不足，已保存数据不受影响，请及时备份',
       FILE_API_UNAVAILABLE: '当前微信版本不支持本地文件，请升级微信',
       UNSUPPORTED_DATA_VERSION: '数据来自更高版本，请升级小程序',

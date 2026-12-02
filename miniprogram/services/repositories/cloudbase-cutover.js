@@ -1,8 +1,10 @@
 const { createCloudImport, prepareCloudImport } = require('./cloudbase-import');
+const { downloadCloudFamily } = require('./cloudbase-export');
 
 const CUTOVER_KEY = 'qmytodo.cloudCutover.v1';
 const MIGRATION_ID = /^[0-9a-f]{32}$/;
 const FAMILY_ID = /^cloud-[0-9a-f]{32}$/;
+const RETURN_ID = /^offline-[0-9]+-[0-9]+$/;
 const BEGIN_REFUSED = new Set(['CLOUD_FAMILY_EXISTS', 'CLOUD_IMPORT_ALREADY_OPEN', 'CLOUD_IMPORT_ID_ALREADY_USED', 'INVALID_CLOUD_IMPORT']);
 const sameSource = (a, b) => ['sourceFamilyId', 'sourceRevision', 'bytes', 'parts', 'checksum'].every((key) => a[key] === b[key]);
 
@@ -11,10 +13,14 @@ function createCloudCutoverStorage(getWx) {
     read() {
       const value = getWx().getStorageSync(CUTOVER_KEY);
       if (value === undefined || value === '') return null;
-      if (!value || !['staging', 'verified', 'publishing', 'active'].includes(value.phase) || !value.envId
-        || (value.phase === 'active' ? !FAMILY_ID.test(value.familyId) : !value.requestId || !value.descriptor)) {
+      if (!value || !['staging', 'verified', 'publishing', 'active', 'returning'].includes(value.phase) || !value.envId) {
         throw new Error('INVALID_CLOUD_CUTOVER');
       }
+      if (['active', 'returning'].includes(value.phase)) {
+        if (!FAMILY_ID.test(value.familyId) || (value.phase === 'returning' && !RETURN_ID.test(value.returnId))) {
+          throw new Error('INVALID_CLOUD_CUTOVER');
+        }
+      } else if (!value.requestId || !value.descriptor) throw new Error('INVALID_CLOUD_CUTOVER');
       return value;
     },
     write: (value) => getWx().setStorageSync(CUTOVER_KEY, value),
@@ -36,7 +42,12 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
   function current() {
     const marker = storage.read();
     if (marker && marker.envId !== envId) throw new Error('CLOUD_ENV_MISMATCH');
-    if (marker && marker.phase === 'active') throw new Error('CLOUD_CUTOVER_ALREADY_ACTIVE');
+    return marker;
+  }
+
+  function importMarker() {
+    const marker = current();
+    if (marker && ['active', 'returning'].includes(marker.phase)) throw new Error('CLOUD_CUTOVER_ALREADY_ACTIVE');
     return marker;
   }
 
@@ -58,7 +69,7 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
   return {
     stage(requestId) {
       return exclusive(async () => {
-        let marker = current();
+        let marker = importMarker();
         if (marker && marker.phase === 'publishing') throw new Error('CLOUD_PUBLISH_PENDING');
         const snapshot = localStore.query(prepareCloudImport);
         if (!marker) {
@@ -78,7 +89,7 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
     },
     publish() {
       return exclusive(async () => {
-        const marker = current();
+        const marker = importMarker();
         if (!marker || !['verified', 'publishing'].includes(marker.phase)) throw new Error('CLOUD_IMPORT_NOT_VERIFIED');
         if (!sameSource(marker.descriptor, localStore.query(prepareCloudImport).descriptor)) throw new Error('CLOUD_IMPORT_SOURCE_MISMATCH');
         storage.write({ ...marker, phase: 'publishing' });
@@ -92,7 +103,7 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
     },
     cancel() {
       return exclusive(async () => {
-        const marker = current();
+        const marker = importMarker();
         if (!marker) return;
         if (marker.phase === 'publishing') throw new Error('CLOUD_PUBLISH_PENDING');
         let job;
@@ -105,11 +116,34 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
     },
     connectExisting() {
       return exclusive(async () => {
-        if (current()) throw new Error('CLOUD_IMPORT_ALREADY_OPEN');
+        if (importMarker()) throw new Error('CLOUD_IMPORT_ALREADY_OPEN');
         const family = await invoke('bootstrap');
         if (!family || !FAMILY_ID.test(family.familyId)) throw new Error('INVALID_CLOUD_RESPONSE');
         storage.write({ phase: 'active', envId, familyId: family.familyId });
         return family;
+      });
+    },
+    returnOffline() {
+      return exclusive(async () => {
+        let marker = current();
+        if (!marker || !['active', 'returning'].includes(marker.phase)) throw new Error('CLOUD_CUTOVER_NOT_ACTIVE');
+        if (marker.phase === 'active') {
+          marker = { ...marker, phase: 'returning', returnId: 'offline-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000) };
+          storage.write(marker);
+        }
+        // If the local snapshot committed before a restart, finish the switch without downloading it again.
+        if (!localStore.hasCloudSnapshot(marker.returnId)) {
+          localStore.restoreCloudSnapshot(await downloadCloudFamily(invoke, marker.familyId), marker.returnId);
+        }
+        storage.remove();
+      });
+    },
+    cancelReturn() {
+      return exclusive(() => {
+        const marker = current();
+        if (!marker || marker.phase !== 'returning') throw new Error('CLOUD_RETURN_NOT_PENDING');
+        if (localStore.hasCloudSnapshot(marker.returnId)) throw new Error('CLOUD_RETURN_ALREADY_SAVED');
+        storage.write({ phase: 'active', envId, familyId: marker.familyId });
       });
     }
   };
