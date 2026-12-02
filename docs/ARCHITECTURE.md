@@ -21,10 +21,10 @@
 | 本地适配器 | local-repository.js、local-operations.js、family-operations.js | 查询、业务命令、事项、模式、冲正、历史、幂等和业务规则 |
 | 本地事务/版本 | local-state.js、initial-state.js、wx-file-driver.js、year-partition.js | 主索引双槽、按业务年份历史文件、序列与校验、旧整库快照迁移、恢复 |
 | 领域 | miniprogram/domain | 纯规则；shared/domain 兼容测试入口，避免打包越根引用 |
-| 备份 | services/local-backup.js、pages/data-backup | v1 容器/v2 快照兼容、全量/分年导出与恢复、批次校验、容量提示、异常候选恢复 |
+| 备份与存储设置 | services/local-backup.js、pages/data-backup | 设备存储模式设置、全量/分年本机备份、v1 容器与 v2 快照兼容、导入批次校验、容量提示及候选恢复 |
 | 家长验证 | services/parent-pin.js、services/parent-page.js | 设备缓存保存带随机盐的 bcrypt 校验值和限次状态，管理页面验证后加载业务数据，凭当前 PIN 或恢复码管理凭据 |
 | 打卡语音 | services/encouragement.js、assets/encouragement | 16 条随包 WAV。新增打卡后排除上次话术再随机选一句，文字和语音使用同一条话术，每段音频使用独立播放路径以避免缓存串句 |
-| 第二阶段 | cloudfunctions/familyGateway、repositories/cloudbase-*.js | 云端事务、家长隔离、分片迁移、同账号设备连接 |
+| 第二阶段 | cloudfunctions/familyGateway、repositories/cloudbase-*.js | 云端事务、家长隔离、分片迁移、同账号设备连接、分页下载和切回离线 |
 | 文档 | docs | 需求、设计、架构、实施、问题清单 |
 
 详细接口参数、返回值、版本、备份格式和 CloudBase 数据映射、切换/回滚机制见 [存储架构契约](STORAGE_ARCHITECTURE.md)。
@@ -45,7 +45,7 @@
 
 ## 4. 配置与运行
 
-- `storageProvider` 默认为本机。`cloudEnvironmentId` 可为家长管理里的环境设置提供默认值。业务路由按设备已确认的迁移、连接或返回离线记录选择。
+- `storageProvider: 'local'` 为启动配置。`cloudEnvironmentId` 可预填环境，家长可在设备上保存环境 ID。业务路由根据设备的切换标记选择 Repository，CloudBase 调用失败时保持当前模式。
 - project.config.json 已填写小程序 AppID，需在开发者工具确认账号权限与预览。
 - 真实文件目录容量、多年分区重组及读写内存、提交指针/年度文件异常、微信多文件分享与选择能力、退出重启、清理/换机恢复、转盘动画等仍需微信开发者工具和手机验收。
 - 不将真实服务密钥、认证凭据放入 Git。
@@ -54,4 +54,4 @@
 
 CloudBaseRepository 实现同一业务操作契约。云函数从微信上下文核验 AppID 与 OPENID，按家长隔离数据，并沿用现有业务规则和服务端业务日期。写操作用事务同时更新家庭索引与变化的历史页，发生版本冲突时重新读取余额、库存与请求记录。模拟测试覆盖并发及回滚。
 
-家庭快照经备份、只读锁、分片导入和对账后，由家长确认发布。源历史的操作者保留为导入元数据。返回离线时，客户端下载并核对同一云端版本，再将资料提交到本机。当前重点是真云验收、孩子绑定和独立云端备份文件。 [迁移契约](STORAGE_ARCHITECTURE.md#5-第二阶段-cloudbase-迁移)
+家庭快照经备份、只读锁、分片导入和对账后，由家长确认发布。源历史的操作者保留为导入元数据。同一微信账号可在另一设备主动连接。切回离线时，客户端暂停该设备的业务操作，分页下载并复核同一云端版本，提交本机后恢复业务。当前重点是真实环境验收、孩子绑定和独立云端备份文件。 [迁移契约](STORAGE_ARCHITECTURE.md#5-第二阶段-cloudbase-迁移)
