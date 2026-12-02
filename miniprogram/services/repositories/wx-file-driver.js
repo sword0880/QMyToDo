@@ -1,10 +1,15 @@
-const { INDEX_FORMAT, fingerprint, canPartition, splitState, joinState } = require('./year-partition');
+const { HISTORY_KEYS, INDEX_FORMAT, fingerprint, canPartition, splitState, joinState } = require('./year-partition');
 
 // Business facts are partitioned by year. The main dual-slot index is the
 // only publish point; changed year files are immutable until no saved index
 // references them. Old monolithic snapshots are still readable.
-const FILE_NAMES = { 'qmytodo.demo.v1': 'main', 'qmytodo.preRestore.v1': 'pre-restore' };
-const SLOTS = Array.from({ length: 10 }, (_, i) => i);
+const STORAGE_KEY = 'qmytodo.demo.v1';
+const PRE_RESTORE_KEY = 'qmytodo.preRestore.v1';
+const FILE_NAMES = { [STORAGE_KEY]: 'main', [PRE_RESTORE_KEY]: 'pre-restore' };
+const RECOVERY_SLOTS = Array.from({ length: 8 }, (_, i) => i + 2);
+const RESET_SLOTS = [10, 11];
+const SLOTS = [0, 1, ...RECOVERY_SLOTS, ...RESET_SLOTS];
+const FAMILY_FILES = /^(?:qmytodo-(?:main|pre-restore)-(?:\d+|year-\d{4}-[0-9-]+)|QMyToDo-(?:backup-\d+|\d+-\d+-(?:index|\d{4})))\.json$/;
 
 function createWxFileDriver(getWx) {
   const migration = new Map();
@@ -35,6 +40,7 @@ function createWxFileDriver(getWx) {
       || (typeof wx.getStorageInfoSync === 'function' && wx.getStorageInfoSync().keys.includes(key));
   }
   function manifest(key) {
+    finishPendingClear();
     if (!cacheHas(manifestKey(key))) return null;
     const value = platform().getStorageSync(manifestKey(key));
     if (!value || value.version !== 1 || !SLOTS.includes(value.activeSlot)) throw new Error('INVALID_LOCAL_MANIFEST');
@@ -175,6 +181,7 @@ function createWxFileDriver(getWx) {
     publish(key, current && current.activeSlot === 0 ? 1 : 0, value, current, false);
   }
   function candidates(key) {
+    finishPendingClear();
     return SLOTS.filter((slot) => slotExists(key, slot)).map((slot) => {
       const raw = readSlot(key, slot);
       try { return { slot, text: JSON.stringify(decode(key, raw)) }; }
@@ -182,6 +189,7 @@ function createWxFileDriver(getWx) {
     });
   }
   function captureRecovery(key) {
+    finishPendingClear();
     const rawParts = {};
     SLOTS.filter((slot) => slotExists(key, slot)).forEach((slot) => {
       try {
@@ -199,11 +207,68 @@ function createWxFileDriver(getWx) {
       capturedAt: new Date().toISOString(), candidates: candidates(key), legacy: platform().getStorageSync(key) || null, rawParts };
   }
   function recover(key, value) {
-    const slot = SLOTS.slice(2).find((item) => !slotExists(key, item));
+    finishPendingClear();
+    const slot = RECOVERY_SLOTS.find((item) => !slotExists(key, item));
     if (slot === undefined) throw new Error('RECOVERY_SLOTS_EXHAUSTED');
     publish(key, slot, value, null, true);
   }
-  return { get, set, has, candidates, captureRecovery, recover, needsMigration: (key) => migration.get(key) === true };
+
+  function clearTargets(activeSlot) {
+    const keptFile = 'qmytodo-main-' + activeSlot + '.json';
+    const keys = [STORAGE_KEY, PRE_RESTORE_KEY, manifestKey(PRE_RESTORE_KEY),
+      'qmytodo.activeChildId', 'qmytodo.encouragementEnabled'];
+    return {
+      files: fileSystem().readdirSync(root()).filter((file) => file !== keptFile && FAMILY_FILES.test(file)),
+      keys: platform().getStorageInfoSync().keys.filter((key) => keys.includes(key) || key.startsWith('qmytodo.pendingDraw.'))
+    };
+  }
+
+  function finishPendingClear() {
+    const pointer = platform().getStorageSync(manifestKey(STORAGE_KEY));
+    if (!pointer || pointer.clearing !== true) return;
+    const { activeSlot } = pointer;
+    try {
+      if (pointer.version !== 1 || !RESET_SLOTS.includes(activeSlot)) throw new Error('INVALID_LOCAL_MANIFEST');
+      const snapshot = decode(STORAGE_KEY, readSlot(STORAGE_KEY, activeSlot));
+      if (!canPartition(snapshot) || HISTORY_KEYS.some((key) => snapshot[key].length > 0)) throw new Error('INVALID_LOCAL_DATA');
+      const targets = clearTargets(activeSlot);
+      for (const file of targets.files) {
+        try { fileSystem().unlinkSync(root() + '/' + file); }
+        catch (error) { if (!isMissingFile(error)) throw error; }
+      }
+      for (const key of targets.keys) platform().removeStorageSync(key);
+      platform().setStorageSync(manifestKey(STORAGE_KEY), { version: 1, activeSlot });
+      migration.clear();
+    } catch (error) { throw new Error('LOCAL_CLEAR_INCOMPLETE'); }
+  }
+
+  function clearFamilyData(value) {
+    const wx = platform(), key = manifestKey(STORAGE_KEY);
+    const pointer = wx.getStorageSync(key);
+    // A committed clear is safe to resume. An uncommitted attempt may only
+    // have written a new empty slot, leaving all previous facts intact.
+    const activeSlot = pointer && pointer.clearing === true && RESET_SLOTS.includes(pointer.activeSlot)
+      ? pointer.activeSlot : RESET_SLOTS.find((slot) => !pointer || slot !== pointer.activeSlot);
+    const stagingPath = pathFor(STORAGE_KEY, activeSlot);
+    let stagingStarted = false;
+    try {
+      clearTargets(activeSlot);
+      stagingStarted = true;
+      writeVerified(stagingPath, prepareIndex(STORAGE_KEY, value, null, []));
+      wx.setStorageSync(key, { version: 1, activeSlot, clearing: true });
+    } catch (error) {
+      const current = wx.getStorageSync(key);
+      if (current && current.clearing === true) throw new Error('LOCAL_CLEAR_INCOMPLETE');
+      if (stagingStarted) {
+        try { if (exists(stagingPath)) fileSystem().unlinkSync(stagingPath); }
+        catch (cleanupError) { /* Only the empty staging file may remain. */ }
+      }
+      throw classifyStorageError(error);
+    }
+    finishPendingClear();
+  }
+
+  return { get, set, has, candidates, captureRecovery, recover, clearFamilyData, needsMigration: (key) => migration.get(key) === true };
 }
 
-module.exports = { createWxFileDriver };
+module.exports = { createWxFileDriver, STORAGE_KEY, PRE_RESTORE_KEY };

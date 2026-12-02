@@ -3,6 +3,9 @@ const config = require('../../config/index');
 const { getLocalBusinessDate } = require('../../utils/date');
 const { getPointSummary } = require('../../domain/points');
 const { getAvailablePrizes, getDrawEligibility, selectWeightedPrize, calculateDrawBalances, isValidDrawRequestId } = require('../../domain/draw');
+const { canActorCheckIn } = require('../../domain/check-in');
+
+const localActor = { actorId: 'local-parent', actorType: 'parent', source: 'local' };
 
 function getChild(state, childId) {
   return state.children.find((item) => item.childId === childId);
@@ -62,7 +65,7 @@ function getDashboard(state, childId) {
   };
 }
 
-function checkInTask(state, options) {
+function checkInTask(state, options, actor = localActor) {
   const child = getChild(state, options.childId);
   if (!child) throw new Error('CHILD_NOT_FOUND');
   const task = state.tasks.find((item) => item.taskId === options.taskId);
@@ -75,7 +78,9 @@ function checkInTask(state, options) {
     return { alreadyCompleted: true, completion: previous, reversed: state.corrections.some((row) => row.kind === 'reversal' && row.completionId === previous.completionId) };
   }
   if (!task) throw new Error('TASK_NOT_FOUND');
-  if (child.checkInMode !== 'parent_only' && child.checkInMode !== 'both') throw new Error('CHILD_BINDING_REQUIRED');
+  if (!canActorCheckIn(child.checkInMode, actor.actorType)) {
+    throw new Error(actor.source === 'local' ? 'CHILD_BINDING_REQUIRED' : 'CHECK_IN_FORBIDDEN');
+  }
   if (!family.taskAvailable(task, child.childId, businessDate)) throw new Error('TASK_NOT_AVAILABLE');
   const attempts = state.completions.filter((item) => item.childId === child.childId && item.taskId === task.taskId && item.businessDate === businessDate);
   const reversed = new Set(state.corrections.filter((row) => row.kind === 'reversal').map((row) => row.completionId));
@@ -91,9 +96,9 @@ function checkInTask(state, options) {
     taskId: task.taskId,
     taskSnapshot: family.taskSnapshot(task),
     businessDate,
-    actorId: 'local-parent',
-    actorType: 'parent',
-    source: 'local',
+    actorId: actor.actorId,
+    actorType: actor.actorType,
+    source: actor.source,
     requestId: requestId || completionId,
     completedAt
   };
@@ -118,7 +123,7 @@ function checkInTask(state, options) {
   return { alreadyCompleted: false, completion };
 }
 
-function getRewards(state, childId) {
+function getRewards(state, childId, actor = localActor) {
   const child = getChild(state, childId);
   if (!child) throw new Error('CHILD_NOT_FOUND');
 
@@ -148,7 +153,7 @@ function getRewards(state, childId) {
 
   return {
     child,
-    actorType: 'parent',
+    actorType: actor.actorType,
     familySettings: settings,
     businessDate,
     storageGeneration: state.storageGeneration || '',
@@ -266,7 +271,7 @@ function managePrizes(state, options) {
   throw new Error('UNKNOWN_PRIZE_ACTION');
 }
 
-function drawPrize(state, options) {
+function drawPrize(state, options, actor = localActor) {
   const child = getChild(state, options.childId);
   const requestId = String(options.requestId || '').trim();
   if (!child) throw new Error('CHILD_NOT_FOUND');
@@ -321,8 +326,8 @@ function drawPrize(state, options) {
     pointCost: eligibility.pointCost,
     businessDate,
     requestId,
-    actorId: 'local-parent',
-    actorType: 'parent',
+    actorId: actor.actorId,
+    actorType: actor.actorType,
     ruleSnapshot: {
       pointMode: eligibility.pointMode,
       pointCost: eligibility.pointCost,

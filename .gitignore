@@ -7,3 +7,4 @@ project.private.config.json
 .env.*
 !.env.example
 cloudfunctions/**/node_modules/
+cloudfunctions/familyGateway/runtime/

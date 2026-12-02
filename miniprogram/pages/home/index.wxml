@@ -25,7 +25,7 @@
   </view>
 
   <view wx:if="{{loading}}" class="card loading-card">
-    <view class="loading-text">正在准备今天的任务…</view>
+    <view class="loading-text">正在准备今天的小挑战…</view>
   </view>
 
   <view wx:elif="{{errorMessage}}" class="card error-card">
@@ -88,12 +88,12 @@
     <view class="task-section">
       <view class="task-heading">
         <view>
-          <view class="section-title">今日任务清单</view>
+          <view class="section-title">今天的小挑战</view>
           <view class="task-tip">完成一项 +1 分</view>
         </view>
         <button class="encouragement-toggle" size="mini" bindtap="onToggleEncouragement" aria-label="{{encouragementEnabled ? '关闭打卡语音' : '开启打卡语音'}}">{{encouragementEnabled ? '语音已开' : '语音已关'}}</button>
       </view>
-      <view wx:if="{{!tasks.length}}" class="card muted">今天暂无适用事项，可在事项管理中新增。</view>
+      <view wx:if="{{!tasks.length}}" class="card muted">今天没有小挑战，休息一下吧！</view>
       <block wx:for="{{tasks}}" wx:key="taskId">
         <view class="task-card {{item.completed ? 'task-completed' : ''}}">
           <view class="task-icon">{{item.icon}}</view>

@@ -1,6 +1,7 @@
 const { localStateStore } = require('./repositories/index');
 const { validateState, migrateLegacy } = require('./repositories/local-state');
 const { splitState, joinState, fingerprint } = require('./repositories/year-partition');
+const { parentPin } = require('./parent-pin');
 
 const FORMAT = 'QMyToDo.Backup';
 const VERSION = 1;
@@ -111,8 +112,13 @@ function summarize(envelope) {
   };
 }
 
-function createBackupService(store) {
+function createBackupService(store, administrator = parentPin) {
   return {
+    async clearFamilyData(pin) {
+      if (!administrator.isEnabled()) throw new Error('PARENT_PIN_REQUIRED');
+      await administrator.unlock(pin);
+      store.clearFamilyData();
+    },
     exportBackup: () => store.query(encode),
     exportAnnualBackup: () => store.query(encodeAnnual),
     inspectAnnualBackup: (texts) => summarize(decodeAnnual(texts)),

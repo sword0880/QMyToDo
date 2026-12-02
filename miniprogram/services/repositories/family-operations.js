@@ -70,7 +70,7 @@ function setPointMode(state, options) {
   return { familySettings: next };
 }
 
-function correction(state, options) {
+function correction(state, options, actor = parent) {
   const child = findChild(state, options.childId);
   const requestId = String(options.requestId || '').trim();
   const reason = String(options.reason || '').trim();
@@ -100,7 +100,7 @@ function correction(state, options) {
   const correctionId = 'correction_' + child.childId + '_' + requestId;
   const record = Object.assign({
     correctionId, familyId: state.familyId, childId: child.childId, requestId, kind, delta, reason, businessDate: date, createdAt: now
-  }, parent);
+  }, { actorId: actor.actorId, actorType: actor.actorType });
   if (original) {
     record.completionId = original.completionId;
     record.originalBusinessDate = original.businessDate;
@@ -110,7 +110,7 @@ function correction(state, options) {
   state.pointLedger.push(Object.assign({
     ledgerId: 'ledger_' + correctionId, familyId: state.familyId, childId: child.childId,
     delta, sourceType: kind === 'reversal' ? 'task_reversal' : 'manual_adjustment', sourceId: correctionId, businessDate: date, createdAt: now
-  }, parent));
+  }, { actorId: actor.actorId, actorType: actor.actorType }));
   return { alreadyApplied: false, record };
 }
 

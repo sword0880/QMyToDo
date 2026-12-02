@@ -5,6 +5,7 @@
   "description": "QMyToDo WeChat mini program",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node scripts/check.js"
+    "check": "node scripts/check.js",
+    "stage:cloudbase": "node scripts/stage-cloudbase.js"
   }
 }

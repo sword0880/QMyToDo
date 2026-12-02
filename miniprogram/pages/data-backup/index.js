@@ -1,19 +1,38 @@
 const backup = require('../../services/local-backup');
 const { parentPage } = require('../../services/parent-page');
+const { parentPin, pinError } = require('../../services/parent-pin');
+const { cloudCutover, cutoverStorage } = require('../../services/repositories/index');
 
 function call(api, options) {
   return new Promise((resolve, reject) => api(Object.assign({}, options, { success: resolve, fail: reject })));
 }
 
 Page(parentPage({
-  data: { busy: false, health: null, healthLabel: '', candidates: [], annualFiles: [], annualImportCount: 0 },
-  onShow() { this.refreshHealth(); },
+  data: { busy: false, health: null, healthLabel: '', candidates: [], annualFiles: [], annualImportCount: 0,
+    pinEnabled: false, confirmingClear: false, clearError: '', cloudEnabled: !!cloudCutover, cloudPhase: '', cloudSummary: null },
+  onShow() {
+    this.refreshHealth();
+    this.refreshCloudPhase();
+    try { this.setData({ pinEnabled: parentPin.isEnabled() }); }
+    catch (error) { this.setData({ pinEnabled: false, clearError: pinError(error) }); }
+  },
+  refreshCloudPhase() {
+    try {
+      const marker = cutoverStorage.read();
+      this.setData({ cloudPhase: marker ? marker.phase : '' });
+    } catch (error) {
+      this.setData({ cloudPhase: 'unavailable', cloudError: '无法核验云端迁移记录，请检查当前版本和环境。' });
+    }
+  },
   refreshHealth() {
     const health = backup.getStorageHealth();
-    const healthLabel = health.status === 'healthy' ? (health.bytes / 1024).toFixed(1) + ' KB（当前业务快照）' : '当前数据无法正常读取，请勿清除微信数据';
+    let healthLabel = '当前数据无法正常读取，请勿清除微信数据';
+    if (health.status === 'healthy') healthLabel = (health.bytes / 1024).toFixed(1) + ' KB（当前业务快照）';
+    if (health.code === 'LOCAL_CLEAR_INCOMPLETE') healthLabel = '上次清除尚未完成，请在下方重试';
     let candidates = [];
     if (health.status !== 'healthy') { try { candidates = backup.listCandidates(); } catch (error) { /* external backup remains available */ } }
     this.setData({ health, healthLabel, candidates });
+    return health;
   },
 
   async shareBackup(previous, slot, annualFile) {
@@ -136,6 +155,133 @@ Page(parentPage({
     }
   },
 
+  onOpenPinSettings() {
+    if (!this.data.busy) wx.navigateTo({ url: '/pages/parent-pin/index' });
+  },
+
+  async runCloudOperation(operation, confirmation) {
+    if (!this.data.parentOpen || !cloudCutover || this.data.busy) return;
+    this.setData({ busy: true, cloudError: '' });
+    try {
+      if (confirmation) {
+        const answer = await call((options) => wx.showModal(options), confirmation);
+        if (!answer.confirm) return;
+      }
+      await operation();
+    } catch (error) {
+      const messages = {
+        CLOUD_FAMILY_REQUIRED: '当前微信账号还没有云端家庭。',
+        CLOUD_FAMILY_EXISTS: '当前微信账号已有云端家庭，可以使用「连接已有云端家庭」。',
+        CLOUD_UNAVAILABLE: '云端暂时无法连接，可以稍后重试。',
+        CLOUD_ENV_MISMATCH: '当前配置和迁移记录的云环境不一致。',
+        CLOUD_IMPORT_SOURCE_MISMATCH: '本机资料与已校验的迁移快照不一致，请检查备份。',
+        CLOUD_PUBLISH_PENDING: '云端发布结果待确认，请点击继续切换。',
+        CLOUD_APP_NOT_CONFIGURED: '云函数 AppID 尚未配置。'
+      };
+      this.setData({ cloudError: messages[error && error.message] || '云端操作未完成，请检查环境配置或重试。' });
+    } finally {
+      this.refreshCloudPhase();
+      this.setData({ busy: false });
+    }
+  },
+
+  onStageCloud() {
+    const confirmation = this.data.cloudPhase ? null : {
+      title: '上传家庭资料到云端？',
+      content: '请先导出备份。继续后，本机资料会暂时只读，当前家庭资料会上传到配置的 CloudBase 环境供你核对。',
+      confirmText: '已备份'
+    };
+    return this.runCloudOperation(async () => {
+      const summary = await cloudCutover.stage('migration-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000));
+      this.setData({ cloudSummary: summary });
+    }, confirmation);
+  },
+
+  onPublishCloud() {
+    if (!this.data.cloudSummary && this.data.cloudPhase !== 'publishing') return;
+    return this.runCloudOperation(async () => {
+      await cloudCutover.publish();
+      this.discardBackupSelection();
+      this.setData({ cloudSummary: null });
+      wx.reLaunch({ url: '/pages/home/index' });
+    }, this.data.cloudPhase === 'publishing' ? null : {
+      title: '切换到云端家庭？',
+      content: '切换后，打卡、积分和抽奖会使用云端资料。旧本机资料可导出查阅。',
+      confirmText: '确认切换'
+    });
+  },
+
+  onCancelCloud() {
+    return this.runCloudOperation(async () => {
+      await cloudCutover.cancel();
+      this.setData({ cloudSummary: null });
+    });
+  },
+
+  onConnectCloud() {
+    return this.runCloudOperation(async () => {
+      await cloudCutover.connectExisting();
+      this.discardBackupSelection();
+      wx.reLaunch({ url: '/pages/home/index' });
+    }, {
+      title: '连接已有云端家庭？',
+      content: '使用当前微信账号已保存的云端家庭。此设备的旧资料会保留为只读副本，两份资料不会合并。',
+      confirmText: '连接云端'
+    });
+  },
+
+  onStartClear() {
+    if (this.data.parentOpen && this.data.pinEnabled && !this.data.cloudPhase && !this.data.busy) {
+      this.setData({ confirmingClear: true, clearError: '' });
+    }
+  },
+
+  onCancelClear() {
+    if (!this.data.busy) this.setData({ confirmingClear: false, clearError: '' });
+  },
+
+  async onClearFamilyData(event) {
+    if (!this.data.parentOpen || !this.data.pinEnabled || !this.data.confirmingClear || this.data.busy) return;
+    const pin = event.detail.value.currentPin;
+    this.setData({ busy: true, clearError: '' });
+    try {
+      const answer = await call((options) => wx.showModal(options), {
+        title: '确定清除两位孩子的全部资料？',
+        content: '这会删除本机家庭资料和恢复副本，并恢复默认示例。此操作无法撤销。',
+        confirmText: '清除资料', confirmColor: '#A33737'
+      });
+      if (!answer.confirm) {
+        this.setData({ confirmingClear: false });
+        return;
+      }
+      await backup.clearFamilyData(pin);
+      this.finishClear();
+    } catch (error) {
+      const code = error && error.message || '';
+      if (code === 'LOCAL_CLEAR_INCOMPLETE') {
+        this.discardBackupSelection();
+        if (this.refreshHealth().status === 'healthy') this.finishClear();
+        else this.setData({ clearError: '清除尚未完成，请重试完成本机清理' });
+      } else {
+        this.setData({ clearError: code === 'PARENT_PIN_REQUIRED' ? '请先设置家长 PIN'
+          : code.startsWith('PARENT_PIN_') ? pinError(error) : '未能清除资料，原资料仍保留。请重试。' });
+      }
+    } finally { this.setData({ busy: false }); }
+  },
+
+  discardBackupSelection() {
+    this._annualFiles = [];
+    this._annualImportTexts = [];
+    this.setData({ annualFiles: [], annualImportCount: 0, showCandidates: false, candidates: [] });
+  },
+
+  finishClear() {
+    this.discardBackupSelection();
+    this.setData({ confirmingClear: false });
+    wx.reLaunch({ url: '/pages/home/index', success: () => wx.showToast({ title: '全部资料已清除', icon: 'success' }),
+      fail: () => { this.refreshHealth(); this.setData({ clearError: '资料已清除，请返回首页' }); } });
+  },
+
   showError(error) {
     const code = error && (error.message || error.errMsg) || '';
     if (/cancel/i.test(code)) return;
@@ -151,6 +297,7 @@ Page(parentPage({
       INVALID_ANNUAL_BACKUP: '年度文件、索引或校验不匹配，未恢复任何数据',
       ANNUAL_BACKUP_INCOMPLETE: '需要同一批次索引和全部年度文件',
       LOCAL_ACTIVE_PARTITION_INVALID: '年度历史文件损坏，请从有效备份恢复',
+      LOCAL_CLEAR_INCOMPLETE: '请先完成上次的本机资料清除',
       UNSUPPORTED_DATA_VERSION: '备份数据版本不受支持',
       UNSUPPORTED_BACKUP_VERSION: '备份格式版本不受支持，请升级小程序',
       NO_PRE_RESTORE_BACKUP: '尚无恢复前副本',

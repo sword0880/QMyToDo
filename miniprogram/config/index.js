@@ -1,6 +1,7 @@
 module.exports = {
-  // 第一阶段只允许本地存储；CloudBase 为第二阶段。
+  // Configuration alone cannot switch an existing installation to CloudBase.
   storageProvider: 'local',
+  cloudEnvironmentId: '',
   timezone: 'Asia/Shanghai',
   avatarOptions: [
     { id: 'bear', emoji: '🐻', label: '小熊' },

@@ -8,6 +8,7 @@ const api = require('../miniprogram/services/api');
 const { clips, createEncouragement } = require('../miniprogram/services/encouragement');
 const { createInitialState } = require('../miniprogram/services/repositories/initial-state');
 const { parentPin } = require('../miniprogram/services/parent-pin');
+const backup = require('../miniprogram/services/local-backup');
 
 function capturePage(route) {
   const modulePath = path.join(root, route + '.js');
@@ -98,18 +99,68 @@ test('encouragement can choose any first clip and excludes the previous clip', (
   }
 });
 
+test('clear-family form submits the PIN only after the final confirmation', async () => {
+  const originalClear = backup.clearFamilyData;
+  const submitted = [];
+  const routes = [];
+  let confirmed = false;
+  global.wx = {
+    showModal: ({ success }) => success({ confirm: confirmed }),
+    reLaunch: ({ url }) => routes.push(url)
+  };
+  backup.clearFamilyData = async (pin) => { submitted.push(pin); };
+  const page = instance('pages/data-backup/index');
+  const form = { detail: { value: { currentPin: '012345' } } };
+  try {
+    await page.onClearFamilyData(form);
+    assert.deepEqual(submitted, []);
+    page.setData({ parentOpen: true, pinEnabled: true });
+    page.onStartClear();
+    await page.onClearFamilyData(form);
+    assert.deepEqual(submitted, []);
+    assert.equal(page.data.confirmingClear, false);
+
+    page.onStartClear();
+    confirmed = true;
+    page._annualFiles = [{ text: 'old backup' }];
+    page._annualImportTexts = ['old selection'];
+    await page.onClearFamilyData(form);
+    assert.deepEqual(submitted, ['012345']);
+    assert.deepEqual(routes, ['/pages/home/index']);
+    assert.deepEqual(page._annualFiles, []);
+    assert.deepEqual(page._annualImportTexts, []);
+  } finally {
+    backup.clearFamilyData = originalClear;
+    delete global.wx;
+  }
+});
+
 test('home plays matching encouragement only for new successful check-ins when voice is enabled', async () => {
   const original = api.checkInTask;
   const writes = new Map();
   const played = [];
   const titles = [];
+  const scratch = new Map();
+  const decoded = new Map();
   const input = { currentTarget: { dataset: { taskId: 'task-1' } } };
   global.wx = {
     setStorageSync: (key, value) => writes.set(key, value),
     showToast: ({ title }) => titles.push(title),
-    getFileSystemManager: () => ({ readFileSync: (path) => path, writeFileSync: (path, bytes) => played.push(bytes), unlinkSync() {} }),
+    getFileSystemManager: () => ({
+      readFileSync: (path) => path,
+      writeFileSync: (path, bytes) => scratch.set(path, bytes),
+      unlinkSync: (path) => scratch.delete(path)
+    }),
     env: { USER_DATA_PATH: 'wxfile://usr' },
-    createInnerAudioContext: () => ({ onEnded() {}, onError() {}, play() {}, destroy() {} })
+    createInnerAudioContext: () => ({
+      onEnded() {}, onError() {}, destroy() {},
+      play() {
+        // A native decoder may retain the first audio resolved from a path
+        // even after JavaScript replaces or unlinks that file.
+        if (!decoded.has(this.src)) decoded.set(this.src, scratch.get(this.src));
+        played.push(decoded.get(this.src));
+      }
+    })
   };
   const page = instance('pages/home/index');
   page.setData({ activeChildId: 'child-1', loading: false });
@@ -121,6 +172,7 @@ test('home plays matching encouragement only for new successful check-ins when v
     assert.equal(played.length, 2);
     assert.notEqual(played[0], played[1]);
     assert.deepEqual(titles, played.map((file) => clips.find((clip) => clip.file === file).text + ' +1 分'));
+    assert.equal(scratch.size, 1);
 
     api.checkInTask = async () => ({ alreadyCompleted: true });
     await page.onCheckTask(input);
@@ -131,6 +183,7 @@ test('home plays matching encouragement only for new successful check-ins when v
     api.checkInTask = async () => ({ alreadyCompleted: false });
     await page.onCheckTask(input);
     assert.equal(played.length, 2);
+    assert.equal(scratch.size, 0);
   } finally {
     page.onUnload();
     api.checkInTask = original;

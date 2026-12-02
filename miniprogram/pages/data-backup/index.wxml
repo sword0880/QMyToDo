@@ -1,6 +1,22 @@
 <import src="../../templates/parent-lock.wxml" />
 <template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
 <view wx:else class="page">
+  <view wx:if="{{cloudEnabled || cloudPhase}}" class="card">
+    <view class="section-title">云端迁移</view>
+    <view wx:if="{{cloudPhase === 'active'}}" class="description">云端家庭已启用。下方可导出迁移前的本机资料。</view>
+    <view wx:elif="{{cloudPhase}}" class="description">迁移期间本机资料暂时只读。完成对账后即可确认切换。</view>
+    <view wx:else class="description">把两个孩子的家庭资料导入 CloudBase。开始前请先导出一份本机备份。</view>
+    <block wx:if="{{cloudSummary}}">
+      <view class="description">已核对 {{cloudSummary.counts.children}} 位孩子、{{cloudSummary.counts.tasks}} 项事项、{{cloudSummary.counts.prizes}} 项奖品。</view>
+      <view class="description">{{cloudSummary.counts.completions}} 条打卡、{{cloudSummary.counts.pointLedger}} 条积分流水、{{cloudSummary.counts.corrections}} 条纠错、{{cloudSummary.counts.drawRecords}} 条抽奖记录。</view>
+      <view wx:for="{{cloudSummary.balances}}" wx:key="childId" class="description">{{item.nickname}} · 累计剩余 {{item.pointBalance}} 分</view>
+    </block>
+    <view wx:if="{{cloudError}}" class="parent-pin-error" aria-role="alert">{{cloudError}}</view>
+    <button wx:if="{{cloudEnabled && (!cloudPhase || cloudPhase === 'staging' || (cloudPhase === 'verified' && !cloudSummary))}}" class="secondary-button" bindtap="onStageCloud" disabled="{{busy}}">{{cloudPhase ? '继续迁移与核对' : '开始迁移'}}</button>
+    <button wx:if="{{cloudEnabled && (cloudSummary || cloudPhase === 'publishing')}}" class="primary-button" bindtap="onPublishCloud" disabled="{{busy}}">{{cloudPhase === 'publishing' ? '继续切换' : '切换到云端'}}</button>
+    <button wx:if="{{cloudEnabled && (cloudPhase === 'staging' || cloudPhase === 'verified')}}" class="secondary-button" bindtap="onCancelCloud" disabled="{{busy}}">取消迁移</button>
+    <button wx:if="{{cloudEnabled && !cloudPhase}}" class="secondary-button" bindtap="onConnectCloud" disabled="{{busy}}">连接已有云端家庭</button>
+  </view>
   <view class="card">
     <view class="section-title">💾 本地数据备份</view>
     <view class="description">{{healthLabel}}</view>
@@ -26,12 +42,27 @@
   <view class="card">
     <view class="section-title">恢复数据</view>
     <view class="description">从微信聊天中选择已保存的备份文件，验证通过并确认后，替换本机全部数据。不会自动合并两个家庭的数据。</view>
-    <button class="restore-button" bindtap="onImport" disabled="{{busy}}">从单个备份文件恢复</button>
-    <button class="restore-button" bindtap="onImportAnnual" disabled="{{busy}}">选择分年备份文件</button>
+    <button class="restore-button" bindtap="onImport" disabled="{{busy || cloudPhase}}">从单个备份文件恢复</button>
+    <button class="restore-button" bindtap="onImportAnnual" disabled="{{busy || cloudPhase}}">选择分年备份文件</button>
     <view class="description">已选 {{annualImportCount}} 个文件，可分批选择，完整校验后才恢复。</view>
     <button wx:if="{{annualImportCount}}" class="secondary-button" disabled="{{busy}}" bindtap="onResetAnnualImport">清空已选文件</button>
     <button class="secondary-button" bindtap="onExportPrevious" disabled="{{busy}}">导出上次恢复前副本</button>
     <button class="secondary-button" bindtap="onPrepareAnnualPrevious" disabled="{{busy}}">分年导出恢复前副本</button>
     <view class="description">恢复前副本留在本机，不替代独立备份；如存储空间不足，恢复会被拒绝，请先导出当前数据。</view>
+  </view>
+  <view wx:if="{{!cloudPhase}}" class="card clear-card">
+    <view class="section-title">清除全部资料</view>
+    <view class="description">清除本机两个孩子的档案、事项、打卡、积分、奖品、抽奖记录和本机恢复副本，然后恢复默认示例。家长 PIN 和已分享或另存的备份会保留。如需留档，请先导出备份。</view>
+    <view wx:if="{{clearError}}" class="parent-pin-error" aria-role="alert">{{clearError}}</view>
+    <block wx:if="{{!pinEnabled}}">
+      <view class="description">清除资料需要先设置家长 PIN。</view>
+      <button class="secondary-button" bindtap="onOpenPinSettings" disabled="{{busy}}">设置家长 PIN</button>
+    </block>
+    <button wx:elif="{{!confirmingClear}}" class="clear-button" bindtap="onStartClear" disabled="{{busy}}">开始清除</button>
+    <form wx:else bindsubmit="onClearFamilyData">
+      <input class="parent-pin-field" name="currentPin" type="number" password="{{true}}" maxlength="6" placeholder="输入当前家长 PIN" disabled="{{busy}}" />
+      <button class="clear-button" form-type="submit" loading="{{busy}}" disabled="{{busy}}">下一步</button>
+      <button class="secondary-button" bindtap="onCancelClear" disabled="{{busy}}">取消</button>
+    </form>
   </view>
 </view>

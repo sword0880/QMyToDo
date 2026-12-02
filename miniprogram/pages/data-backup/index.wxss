@@ -6,3 +6,5 @@
 .primary-button { background: #bde7d0; color: #24533e; }
 .restore-button { background: #f7d98d; color: #704c18; }
 .secondary-button { background: #eaf6ff; color: #315d82; }
+.clear-card { border: 2rpx solid #F6D9D5; }
+.clear-button { margin-top: 22rpx; border-radius: 22rpx; background: #FDECEA; color: #943733; font-size: 30rpx; }

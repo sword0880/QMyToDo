@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createWxFileDriver } = require('../miniprogram/services/repositories/wx-file-driver');
-const { createLocalStateStore, STORAGE_KEY } = require('../miniprogram/services/repositories/local-state');
+const { createLocalStateStore, STORAGE_KEY, PRE_RESTORE_KEY } = require('../miniprogram/services/repositories/local-state');
 const { createLocalRepository } = require('../miniprogram/services/repositories/local-repository');
 const { createInitialState } = require('../miniprogram/services/repositories/initial-state');
 const { createBackupService } = require('../miniprogram/services/local-backup');
@@ -15,6 +15,7 @@ function harness() {
   let corruptWrite = false;
   let failWrite = false;
   let failAccess = false;
+  let failedUnlink = '';
   const wx = {
     env: { USER_DATA_PATH: '/user' },
     getStorageSync: (key) => cache.get(key),
@@ -24,6 +25,7 @@ function harness() {
       if (Buffer.byteLength(JSON.stringify(value), 'utf8') > 1024 * 1024) throw new Error('CACHE_KEY_FULL');
       cache.set(key, JSON.parse(JSON.stringify(value)));
     },
+    removeStorageSync: (key) => cache.delete(key),
     getFileSystemManager() {
       return {
         accessSync(path) { if (failAccess) throw new Error('ACCESS_DENIED'); if (!files.has(path)) throw new Error('FILE_NOT_FOUND'); },
@@ -32,7 +34,13 @@ function harness() {
           return files.get(path);
         },
         writeFileSync(path, data) { if (failWrite) throw new Error('ENOSPC'); files.set(path, corruptWrite ? data.slice(0, -1) : data); },
-        unlinkSync(path) { files.delete(path); }
+        readdirSync(path) {
+          return Array.from(files.keys()).map((file) => file.slice(path.length + 1));
+        },
+        unlinkSync(path) {
+          if (path === failedUnlink) throw new Error('ACCESS_DENIED');
+          files.delete(path);
+        }
       };
     }
   };
@@ -44,7 +52,8 @@ function harness() {
     failPointer: (value) => { failPointer = value; },
     corruptWrite: (value) => { corruptWrite = value; },
     failWrite: (value) => { failWrite = value; },
-    failAccess: (value) => { failAccess = value; }
+    failAccess: (value) => { failAccess = value; },
+    failUnlink: (path) => { failedUnlink = path; }
   };
 }
 
@@ -63,6 +72,97 @@ test('file-backed store migrates legacy cache once and always reads the committe
   assert.equal((await restart.bootstrap()).children[0].pointBalance, 1);
   assert.equal(h.cache.get(STORAGE_KEY).children[0].pointBalance, 0);
   assert.equal(h.cache.get(POINTER).activeSlot, 1);
+});
+
+function administrator(enabled = true) {
+  return { isEnabled: () => enabled, async unlock(pin) {
+    if (pin !== '012345') throw new Error('PARENT_PIN_WRONG');
+  } };
+}
+
+test('only a verified administrator clears both children and all local restore copies', async () => {
+  const h = harness(), repo = h.newRepository();
+  const backup = createBackupService(h.store, administrator());
+  await repo.updateChildProfile({ childId: 'child-1', nickname: '自定义名字', avatarId: 'bear' });
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  await repo.checkInTask({ childId: 'child-2', taskId: 'task_bed' });
+  const oldState = h.driver.get(STORAGE_KEY);
+  backup.restoreBackup(backup.exportBackup());
+  assert.ok(backup.exportPreviousBackup());
+  h.cache.set(STORAGE_KEY, oldState);
+  h.cache.set(PRE_RESTORE_KEY, oldState);
+  h.cache.set('qmytodo.activeChildId', 'child-2');
+  h.cache.set('qmytodo.encouragementEnabled', false);
+  h.cache.set('qmytodo.pendingDraw.child-2.old', 'pending-request');
+  h.cache.set('qmytodo.parentPin.v1', 'device credential');
+  h.cache.set('unrelated-setting', true);
+  h.files.set('/user/qmytodo-main-year-2025-1-2.json', 'orphaned partition');
+  h.files.set('/user/qmytodo-main-9.json', 'orphaned recovery slot');
+  h.files.set('/user/QMyToDo-backup-123.json', 'abandoned share file');
+  h.files.set('/user/QMyToDo-123-456-index.json', 'abandoned annual index');
+  h.files.set('/user/other-file.json', 'unrelated');
+
+  await assert.rejects(createBackupService(h.store, administrator(false)).clearFamilyData('012345'), /PARENT_PIN_REQUIRED/);
+  await assert.rejects(backup.clearFamilyData('999999'), /PARENT_PIN_WRONG/);
+  assert.equal(h.driver.get(STORAGE_KEY).completions.length, 2);
+  await backup.clearFamilyData('012345');
+
+  const restarted = await h.newRepository().bootstrap();
+  const defaults = createInitialState();
+  const fresh = h.driver.get(STORAGE_KEY);
+  assert.notEqual(restarted.familyId, oldState.familyId);
+  assert.deepEqual(fresh.children, defaults.children);
+  assert.deepEqual(fresh.tasks, defaults.tasks);
+  assert.deepEqual(fresh.prizes, defaults.prizes);
+  assert.deepEqual(fresh.familySettings, defaults.familySettings);
+  for (const key of ['completions', 'corrections', 'pointLedger', 'drawRecords']) assert.deepEqual(fresh[key], []);
+  assert.throws(() => backup.exportPreviousBackup(), /NO_PRE_RESTORE_BACKUP/);
+  assert.deepEqual(backup.listCandidates().map(({ completionCount }) => completionCount), [0]);
+  assert.deepEqual([...h.cache.keys()].sort(), [POINTER, 'qmytodo.parentPin.v1', 'unrelated-setting']);
+  assert.equal(h.cache.get('qmytodo.parentPin.v1'), 'device credential');
+  assert.deepEqual([...h.files.keys()].sort(), ['/user/other-file.json', '/user/qmytodo-main-10.json']);
+  await h.newRepository().checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  assert.equal(h.driver.get(STORAGE_KEY).pointLedger.length, 1);
+});
+
+test('failed reset publication preserves old data including cache-only legacy data', async () => {
+  for (const cacheOnly of [false, true]) {
+    const h = harness(), repo = h.newRepository();
+    const state = createInitialState();
+    state.children[0].nickname = '旧资料';
+    h.cache.set(STORAGE_KEY, state);
+    if (!cacheOnly) await repo.bootstrap();
+    const before = new Map(h.files);
+    const backup = createBackupService(h.store, administrator());
+    h.failPointer(true);
+    await assert.rejects(backup.clearFamilyData('012345'), /POINTER_WRITE_FAILED/);
+    assert.deepEqual(h.files, before);
+    assert.equal(h.cache.get(STORAGE_KEY).children[0].nickname, '旧资料');
+    h.failPointer(false);
+    assert.equal((await repo.bootstrap()).children[0].nickname, '旧资料');
+  }
+});
+
+test('interrupted cleanup hides old snapshots and finishes on restart', async () => {
+  const h = harness(), repo = h.newRepository();
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
+  const backup = createBackupService(h.store, administrator());
+  backup.restoreBackup(backup.exportBackup());
+  const stuckFile = '/user/qmytodo-pre-restore-0.json';
+  assert.equal(h.files.has(stuckFile), true);
+  h.failUnlink(stuckFile);
+  await assert.rejects(backup.clearFamilyData('012345'), /LOCAL_CLEAR_INCOMPLETE/);
+  assert.equal(h.cache.get(POINTER).clearing, true);
+  assert.throws(() => backup.exportPreviousBackup(), /LOCAL_CLEAR_INCOMPLETE/);
+  assert.throws(() => backup.listCandidates(), /LOCAL_CLEAR_INCOMPLETE/);
+  await assert.rejects(h.newRepository().bootstrap(), /LOCAL_CLEAR_INCOMPLETE/);
+  h.failUnlink('');
+  assert.equal((await h.newRepository().bootstrap()).children[0].pointBalance, 0);
+  assert.equal(h.files.has(stuckFile), false);
+  assert.deepEqual(h.cache.get(POINTER), { version: 1, activeSlot: 10 });
+  await backup.clearFamilyData('012345');
+  assert.deepEqual(h.cache.get(POINTER), { version: 1, activeSlot: 11 });
+  assert.deepEqual([...h.files.keys()], ['/user/qmytodo-main-11.json']);
 });
 
 test('snapshots larger than a cache key stay in files; pointer remains small', () => {

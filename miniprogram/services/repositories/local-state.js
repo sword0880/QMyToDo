@@ -1,14 +1,12 @@
 const config = require('../../config/index');
 const { createInitialState, DEFAULT_PRIZES } = require('./initial-state');
 const { isValidDrawRequestId } = require('../../domain/draw');
-const { createWxFileDriver } = require('./wx-file-driver');
+const { createWxFileDriver, STORAGE_KEY, PRE_RESTORE_KEY } = require('./wx-file-driver');
 
-// Original key retained: upgrading from the preview preserves data.
-const STORAGE_KEY = 'qmytodo.demo.v1';
-const PRE_RESTORE_KEY = 'qmytodo.preRestore.v1';
 const SCHEMA_VERSION = 2;
 const { validDate, taskSnapshot, applyPointMovement, effectiveSettings } = require('../../domain/family');
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const newStorageGeneration = () => Date.now() + '-' + Math.floor(Math.random() * 1000000000);
 
 function requireValid(condition) {
   if (!condition) throw new Error('INVALID_LOCAL_DATA');
@@ -190,13 +188,17 @@ function migrateLegacy(raw) {
   return { state, migrated: true };
 }
 
-function createLocalStateStore(driver) {
+function createLocalStateStore(driver, isWritable = () => true) {
+  function requireWritable() {
+    if (!isWritable()) throw new Error('LOCAL_MIGRATION_READ_ONLY');
+  }
   function isMissing(key, raw) {
     return (raw === undefined || raw === null || raw === '') && !driver.has(key);
   }
   function read() {
     const raw = driver.get(STORAGE_KEY);
     if (isMissing(STORAGE_KEY, raw)) {
+      requireWritable();
       const state = createInitialState();
       validateState(state);
       driver.set(STORAGE_KEY, clone(state));
@@ -205,12 +207,14 @@ function createLocalStateStore(driver) {
     const { state, migrated } = migrateLegacy(raw);
     validateState(state);
     if (migrated || (driver.needsMigration && driver.needsMigration(STORAGE_KEY))) {
+      requireWritable();
       driver.set(STORAGE_KEY, clone(state));
     }
     return state;
   }
   function query(operation) { return operation(read()); }
   function transact(operation) {
+    requireWritable();
     // One runtime: no await between read and publishing the new snapshot.
     const state = read();
     const before = JSON.stringify(state);
@@ -225,6 +229,7 @@ function createLocalStateStore(driver) {
     return result;
   }
   function replace(snapshot) {
+    requireWritable();
     const next = clone(snapshot);
     validateState(next, true);
     let rawPrevious;
@@ -234,13 +239,13 @@ function createLocalStateStore(driver) {
       // Never guess which slot committed. Preserve all readable candidate
       // bytes before explicitly publishing the user's already validated backup.
       driver.set(PRE_RESTORE_KEY, driver.captureRecovery(STORAGE_KEY));
-      next.storageGeneration = Date.now() + '-' + Math.floor(Math.random() * 1000000000);
+      next.storageGeneration = newStorageGeneration();
       driver.recover(STORAGE_KEY, clone(next));
       return clone(next);
     }
     // If the recovery copy fails (e.g. quota), do not overwrite live data.
     if (!isMissing(STORAGE_KEY, rawPrevious)) driver.set(PRE_RESTORE_KEY, clone(rawPrevious));
-    next.storageGeneration = Date.now() + '-' + Math.floor(Math.random() * 1000000000);
+    next.storageGeneration = newStorageGeneration();
     driver.set(STORAGE_KEY, clone(next));
     return clone(next);
   }
@@ -262,7 +267,14 @@ function createLocalStateStore(driver) {
     } catch (error) { /* main candidate recovery remains available */ }
     return current;
   }
-  return { query, transact, replace, readPrevious, recoveryCandidates };
+  function clearFamilyData() {
+    requireWritable();
+    const next = createInitialState();
+    next.storageGeneration = newStorageGeneration();
+    validateState(next, true);
+    driver.clearFamilyData(next);
+  }
+  return { query, transact, replace, readPrevious, recoveryCandidates, clearFamilyData };
 }
 
 function createWxDriver() {

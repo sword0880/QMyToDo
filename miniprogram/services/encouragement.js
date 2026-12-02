@@ -56,8 +56,9 @@ function createEncouragement(platform, random = Math.random) {
         const device = platform();
         fs = device.getFileSystemManager();
         const bytes = fs.readFileSync(clip.file);
-        // The audio player uses a user file rather than a code-package path.
-        path = device.env.USER_DATA_PATH + '/qmytodo-encouragement.wav';
+        // WeChat can cache decoded audio by source path. Each phrase needs its own file name.
+        const fileName = clip.file.slice(clip.file.lastIndexOf('/') + 1);
+        path = device.env.USER_DATA_PATH + '/qmytodo-' + fileName;
         fs.writeFileSync(path, bytes);
         audio = device.createInnerAudioContext();
         audio.onEnded(finish);
