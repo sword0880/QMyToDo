@@ -85,6 +85,13 @@
         <button size="mini" bindtap="onOpenParentPin">家长 PIN</button>
         <button size="mini" bindtap="onOpenDataBackup">存储模式</button>
       </view>
+      <view class="version-footer">
+        <view class="version-meta">
+          <text>{{versionLabel}}</text>
+          <text class="version-number">{{appVersion}}</text>
+        </view>
+        <text wx:if="{{versionChannel}}" class="version-channel">{{versionChannel}}</text>
+      </view>
     </view>
     <view class="task-section">
       <view class="task-heading">

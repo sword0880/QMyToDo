@@ -2,6 +2,8 @@ const api = require('../../services/api');
 const config = require('../../config/index');
 const { createEncouragement, VOICE_PREFERENCE } = require('../../services/encouragement');
 
+const VERSION_CHANNELS = new Map([['develop', '开发版'], ['trial', '体验版'], ['release', '正式版']]);
+
 function avatarImageFor(avatarId) {
   const avatar = config.avatarOptions.find((item) => item.id === avatarId);
   return avatar ? avatar.image : config.avatarOptions[0].image;
@@ -15,6 +17,9 @@ function avatarFor(avatarId) {
 Page({
   data: {
     loading: true,
+    appVersion: config.buildVersion,
+    versionLabel: '构建版本',
+    versionChannel: '',
     savingTaskId: '',
     children: [],
     activeChildId: '',
@@ -32,6 +37,23 @@ Page({
     pointModeLabel: '累计积分',
     checkInModeLabel: '家长代打卡',
     errorMessage: ''
+  },
+
+  onLoad() {
+    let account;
+    try {
+      if (typeof wx.getAccountInfoSync !== 'function') return;
+      account = wx.getAccountInfoSync();
+    } catch (error) { return; }
+    const miniProgram = account && account.miniProgram;
+    if (!miniProgram) return;
+
+    const reportedVersion = typeof miniProgram.version === 'string' ? miniProgram.version.trim() : '';
+    this.setData({
+      appVersion: reportedVersion || config.buildVersion,
+      versionLabel: reportedVersion ? '小程序版本' : '构建版本',
+      versionChannel: VERSION_CHANNELS.get(miniProgram.envVersion) || ''
+    });
   },
 
   onShow() {

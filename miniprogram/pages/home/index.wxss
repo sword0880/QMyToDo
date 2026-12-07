@@ -86,6 +86,23 @@
 .parent-links { display:flex; flex-wrap:wrap; gap:12rpx; margin-top:20rpx; }
 .parent-links button { margin:0; background:#eaf4fb; color:#426783; }
 
+.version-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8rpx 16rpx;
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #E9EFF4;
+  color: #64788A;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+.version-meta { display: flex; flex-wrap: wrap; gap: 4rpx 12rpx; min-width: 0; }
+.version-number { color: #365B76; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.version-channel { background: #EFF7F2; color: #476957; padding: 2rpx 12rpx; border-radius: 999rpx; font-size: 22rpx; }
+
 .avatar-image { display:block; object-fit:contain; }
 .child-avatar.avatar-image { width:78rpx; height:78rpx; flex-shrink:0; }
 .profile-avatar.avatar-image { width:98rpx; height:98rpx; flex-shrink:0; }

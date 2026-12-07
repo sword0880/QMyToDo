@@ -1,4 +1,5 @@
 module.exports = {
+  buildVersion: '0.1.0',
   // Configuration alone cannot switch an existing installation to CloudBase.
   storageProvider: 'local',
   cloudEnvironmentId: '',

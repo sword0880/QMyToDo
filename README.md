@@ -22,6 +22,7 @@
 3. `miniprogram/config/index.js` 保持 `storageProvider: 'local'` 作为启动默认值。测试 CloudBase 时，在「家长管理 → 存储模式」设置环境 ID 并确认迁移或连接。
 4. 首次启动生成两个孩子及十项默认任务。旧本机业务数据自动兼容迁移，只使用提交指针指向的快照。
 5. npm test 与 npm run check 执行自动测试与全部 JS 语法检查；也可直接运行 node --test tests/*.test.js 和 node scripts/check.js。
+6. 首页「家长管理」底部显示小程序版本。上传新版本时，将 `package.json` 的 `version` 和 `miniprogram/config/index.js` 的 `buildVersion` 同步为上传版本号。开发版和体验版使用随包构建版本。
 
 ## 文档
 
@@ -38,7 +39,7 @@
 
 默认使用离线模式。家长可在「家长管理 → 存储模式」配置已部署的 CloudBase 环境 ID，再选择迁移本机资料或使用同一微信账号连接已有云端家庭。切回离线时，当前手机下载并核对云端资料，保存成功后可继续断网打卡。其他设备仍可使用云端家庭，离线期间的新增记录留在本机，重新连接时不会自动合并。
 
-当前 Node.js 测试共 93 项通过，其中 11 项覆盖 CloudBase。真实测试环境部署和 Android、iOS 真机验收待完成。 [CloudBase 测试环境](docs/CLOUDBASE_TEST_SETUP.md)
+当前 Node.js 测试共 94 项通过，其中 11 项覆盖 CloudBase。真实测试环境部署和 Android、iOS 真机验收待完成。 [CloudBase 测试环境](docs/CLOUDBASE_TEST_SETUP.md)
 
 ## 第一阶段尚未完成
 

@@ -50,6 +50,25 @@ test('avatar pack has valid PNG headers and stable profile ids', () => {
   }
 });
 
+test('home displays the WeChat version or the bundled build version', (t) => {
+  const originalWx = global.wx;
+  t.after(() => { global.wx = originalWx; });
+  const buildVersion = require('../package.json').version;
+  const verify = (getAccountInfoSync, version, label, channel) => {
+    global.wx = { getAccountInfoSync };
+    const home = instance('pages/home/index');
+    home.onLoad();
+    assert.equal(home.data.appVersion, version);
+    assert.equal(home.data.versionLabel, label);
+    assert.equal(home.data.versionChannel, channel);
+  };
+  verify(() => ({ miniProgram: { envVersion: 'release', version: '1.2.3' } }), '1.2.3', '小程序版本', '正式版');
+  verify(() => ({ miniProgram: { envVersion: 'trial', version: '' } }), buildVersion, '构建版本', '体验版');
+  verify(() => ({ miniProgram: { envVersion: 'develop' } }), buildVersion, '构建版本', '开发版');
+  verify(undefined, buildVersion, '构建版本', '');
+  verify(() => { throw new Error('UNAVAILABLE'); }, buildVersion, '构建版本', '');
+});
+
 test('a directly opened parent page waits for PIN validation before loading its data', async () => {
   const originalEnabled = parentPin.isEnabled;
   const originalUnlock = parentPin.unlock;
