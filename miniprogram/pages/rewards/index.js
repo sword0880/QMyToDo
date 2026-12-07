@@ -76,6 +76,7 @@ Page({
       if (eligibility.reason === 'DAILY_DRAW_LIMIT_REACHED') drawHint = '今天的抽奖次数已经用完，明天再来吧';
       if (eligibility.reason === 'NO_AVAILABLE_PRIZES') drawHint = '暂时没有可抽取的奖品，请让家长添加奖品';
       if (eligibility.canDraw) drawHint = '已达到抽奖条件，准备好迎接惊喜了吗？';
+      if (eligibility.canDraw && eligibility.drawChances) drawHint = '可以直接抽奖，先用家长赠送的机会';
 
       this.setData({
         loading: false,
@@ -140,7 +141,8 @@ Page({
       }
       const result = await api.drawPrize({
         childId: this.data.childId,
-        requestId
+        requestId,
+        payment: this.data.drawEligibility.drawChances ? 'gift' : 'points'
       });
       const record = result && result.record;
       if (!record) throw new Error('INVALID_DRAW_RESPONSE');
@@ -193,6 +195,7 @@ Page({
         'NO_AVAILABLE_PRIZES',
         'CHILD_NOT_FOUND',
         'CHILD_ACCESS_DENIED',
+        'DRAW_PAYMENT_CHANGED',
         'INVALID_DRAW_REQUEST'
       ].indexOf(code) >= 0) {
         wx.removeStorageSync(storageKey);
@@ -226,6 +229,7 @@ Page({
       CHILD_ACCESS_DENIED: '当前微信身份没有这个孩子的访问权限',
       INSUFFICIENT_POINTS: '积分还不够哦，继续完成任务吧',
       DAILY_DRAW_LIMIT_REACHED: '今天的抽奖次数已经用完啦',
+      DRAW_PAYMENT_CHANGED: '抽奖机会已变化，重新加载后查看本次消耗',
       NO_AVAILABLE_PRIZES: '暂时没有可抽取的奖品，请让家长添加奖品',
       INVALID_DRAW_REQUEST: '抽奖请求无效，请重新操作',
       INVALID_DRAW_RESPONSE: '抽奖结果暂未确认，请重试以恢复本次结果',

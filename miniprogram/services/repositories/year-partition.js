@@ -1,4 +1,5 @@
-const HISTORY_KEYS = Object.freeze(['completions', 'corrections', 'pointLedger', 'drawRecords']);
+const DRAW_CHANCE_HISTORY = 'drawChanceGrants';
+const HISTORY_KEYS = Object.freeze(['completions', 'corrections', 'pointLedger', 'drawRecords', DRAW_CHANCE_HISTORY]);
 const INDEX_FORMAT = 'QMyToDo.YearIndex';
 const YEAR_FORMAT = 'QMyToDo.YearPart';
 
@@ -9,13 +10,15 @@ function fingerprint(text) {
 }
 
 function canPartition(state) {
-  return state && state.schemaVersion === 2 && HISTORY_KEYS.every((key) => Array.isArray(state[key]));
+  return state && state.schemaVersion === 2
+    && HISTORY_KEYS.every((key) => Array.isArray(state[key]) || (key === DRAW_CHANCE_HISTORY && state[key] === undefined));
 }
 
 function splitState(state) {
   if (!canPartition(state)) throw new Error('INVALID_YEAR_SNAPSHOT');
   const header = Object.assign({}, state), parts = new Map(), counts = {};
   HISTORY_KEYS.forEach((key) => {
+    if (key === DRAW_CHANCE_HISTORY && state[key] === undefined) return;
     counts[key] = state[key].length;
     delete header[key];
     state[key].forEach((row, sequence) => {
@@ -23,11 +26,13 @@ function splitState(state) {
       if (!/^\d{4}$/.test(year)) throw new Error('INVALID_YEAR_SNAPSHOT');
       if (!parts.has(year)) {
         const rows = {};
-        HISTORY_KEYS.forEach((name) => { rows[name] = []; });
+        HISTORY_KEYS.forEach((name) => { if (name !== DRAW_CHANCE_HISTORY) rows[name] = []; });
         parts.set(year, { format: YEAR_FORMAT, version: 1, year, rows });
       }
       // Preserve original append order even across clock changes or years.
-      parts.get(year).rows[key].push({ sequence, row });
+      const rows = parts.get(year).rows;
+      if (!rows[key]) rows[key] = [];
+      rows[key].push({ sequence, row });
     });
   });
   return { header, counts, parts: Array.from(parts.values()).sort((a, b) => a.year.localeCompare(b.year)) };
@@ -38,6 +43,7 @@ function joinState(header, counts, parts) {
   const state = Object.assign({}, header), years = new Set();
   const indexed = {};
   HISTORY_KEYS.forEach((key) => {
+    if (key === DRAW_CHANCE_HISTORY && counts[key] === undefined) return;
     if (!Number.isSafeInteger(counts[key]) || counts[key] < 0 || counts[key] > 2000000) throw new Error('INVALID_YEAR_SNAPSHOT');
     indexed[key] = new Map();
     state[key] = [];
@@ -47,6 +53,8 @@ function joinState(header, counts, parts) {
       || years.has(part.year) || !part.rows) throw new Error('INVALID_YEAR_SNAPSHOT');
     years.add(part.year);
     HISTORY_KEYS.forEach((key) => {
+      if (key === DRAW_CHANCE_HISTORY && part.rows[key] === undefined) return;
+      if (!indexed[key]) throw new Error('INVALID_YEAR_SNAPSHOT');
       if (!Array.isArray(part.rows[key])) throw new Error('INVALID_YEAR_SNAPSHOT');
       part.rows[key].forEach((entry) => {
         if (!entry || !Number.isSafeInteger(entry.sequence) || entry.sequence < 0 || entry.sequence >= counts[key]
@@ -57,9 +65,10 @@ function joinState(header, counts, parts) {
     });
   });
   HISTORY_KEYS.forEach((key) => {
+    if (!indexed[key]) return;
     if (indexed[key].size !== counts[key]) throw new Error('INVALID_YEAR_SNAPSHOT');
     for (let i = 0; i < counts[key]; i++) state[key].push(indexed[key].get(i));
   });
   return state;
 }
-module.exports = { HISTORY_KEYS, INDEX_FORMAT, YEAR_FORMAT, fingerprint, canPartition, splitState, joinState };
+module.exports = { HISTORY_KEYS, DRAW_CHANCE_HISTORY, INDEX_FORMAT, YEAR_FORMAT, fingerprint, canPartition, splitState, joinState };

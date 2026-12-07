@@ -187,6 +187,7 @@ Page(parentPage({
         CLOUD_UNAVAILABLE: '云端暂时无法连接，可以稍后重试。',
         CLOUD_ENV_MISMATCH: '当前配置和迁移记录的云环境不一致。',
         CLOUD_IMPORT_SOURCE_MISMATCH: '本机资料与已校验的迁移快照不一致，请检查备份。',
+        CLOUD_DRAW_CHANCE_IMPORT_MISMATCH: '云端未核对抽奖机会，请更新云函数后重试迁移。',
         CLOUD_EXPORT_CHANGED: '下载时云端资料有更新，请重试以取得同一版本的数据。',
         CLOUD_RETURN_ALREADY_SAVED: '云端资料已保存到本机，请继续切换。',
         LOCAL_STORAGE_FULL: '本机空间不足，资料未切换，请释放空间后重试。',

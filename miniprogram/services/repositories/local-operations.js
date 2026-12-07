@@ -2,7 +2,8 @@ const family = require('./family-operations');
 const config = require('../../config/index');
 const { getLocalBusinessDate } = require('../../utils/date');
 const { getPointSummary } = require('../../domain/points');
-const { getAvailablePrizes, getDrawEligibility, selectWeightedPrize, calculateDrawBalances, isValidDrawRequestId } = require('../../domain/draw');
+const { getAvailablePrizes, getDrawEligibility, selectWeightedPrize, calculateDrawBalances, isValidDrawRequestId,
+  getDrawChanceBalance, MAX_DRAW_CHANCE_GRANT } = require('../../domain/draw');
 const { canActorCheckIn } = require('../../domain/check-in');
 
 const localActor = { actorId: 'local-parent', actorType: 'parent', source: 'local' };
@@ -56,6 +57,7 @@ function getDashboard(state, childId) {
     familySettings: settings,
     businessDate,
     points,
+    drawChances: getDrawChanceBalance(state, childId),
     tasks: state.tasks
       .filter((task) => family.taskAvailable(task, childId, businessDate))
       .sort((a, b) => a.sort - b.sort)
@@ -143,6 +145,7 @@ function getRewards(state, childId, actor = localActor) {
     child,
     settings,
     businessDate,
+    drawChances: getDrawChanceBalance(state, childId),
     availablePrizeCount: prizes.length
   });
   points.canDraw = drawEligibility.canDraw;
@@ -164,16 +167,53 @@ function getRewards(state, childId, actor = localActor) {
   };
 }
 
-function managePrizes(state, options) {
+function grantDrawChances(state, options, actor) {
+  if (actor.actorType !== 'parent') throw new Error('PARENT_ACCESS_REQUIRED');
+  const { childId, quantity, requestId } = options;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_DRAW_CHANCE_GRANT
+    || typeof requestId !== 'string' || requestId !== requestId.trim() || !isValidDrawRequestId(requestId)) {
+    throw new Error('INVALID_DRAW_CHANCE_GRANT');
+  }
+
+  const grants = state.drawChanceGrants || [];
+  const existing = grants.find((row) => row.requestId === requestId);
+  if (existing) {
+    if (existing.childId !== childId || existing.quantity !== quantity) throw new Error('DRAW_CHANCE_REQUEST_CONFLICT');
+    return { record: existing };
+  }
+
+  const record = {
+    grantId: 'grant_' + requestId,
+    familyId: state.familyId,
+    childId,
+    quantity,
+    requestId,
+    actorId: actor.actorId,
+    actorType: actor.actorType,
+    source: actor.source,
+    businessDate: getLocalBusinessDate(state.familySettings.timezone),
+    createdAt: new Date().toISOString()
+  };
+  grants.push(record);
+  state.drawChanceGrants = grants;
+  return { record };
+}
+
+function managePrizes(state, options, actor = localActor) {
   if (!getChild(state, options.childId)) throw new Error('CHILD_NOT_FOUND');
   const action = options.action;
 
   if (action === 'list') {
     return {
+      familyId: state.familyId,
+      storageGeneration: state.storageGeneration || '',
+      children: state.children.map(({ childId, nickname }) => ({ childId, nickname, drawChances: getDrawChanceBalance(state, childId) })),
       prizes: state.prizes.filter((prize) => !prize.deletedAt).sort((a, b) => a.sort - b.sort),
       familySettings: family.effectiveSettings(state.familySettings)
     };
   }
+
+  if (action === 'grantDrawChances') return grantDrawChances(state, options, actor);
 
   if (action === 'settings') {
     const next = family.effectiveSettings(state.familySettings);
@@ -293,9 +333,14 @@ function drawPrize(state, options, actor = localActor) {
     child,
     settings,
     businessDate,
+    drawChances: getDrawChanceBalance(state, child.childId),
     availablePrizeCount: availablePrizes.length
   });
   if (!eligibility.canDraw) throw new Error(eligibility.reason);
+  const useGift = eligibility.drawChances > 0;
+  if (options.payment !== undefined && options.payment !== (useGift ? 'gift' : 'points')) {
+    throw new Error('DRAW_PAYMENT_CHANGED');
+  }
 
   const totalWeight = availablePrizes.reduce((total, prize) => total + Number(prize.weight), 0);
   const selection = selectWeightedPrize(availablePrizes, Math.floor(Math.random() * totalWeight));
@@ -303,12 +348,6 @@ function drawPrize(state, options, actor = localActor) {
 
   const prize = selection.prize;
   const now = new Date().toISOString();
-  const balances = calculateDrawBalances({
-    child,
-    businessDate,
-    pointCost: eligibility.pointCost,
-    pointMode: eligibility.pointMode
-  });
   const stockBefore = Number(prize.stock);
   const stockAfter = stockBefore > 0 ? stockBefore - 1 : -1;
   if (stockBefore > 0) prize.stock = stockAfter;
@@ -337,24 +376,29 @@ function drawPrize(state, options, actor = localActor) {
     createdAt: now
   };
 
-  Object.assign(child, balances, { updatedAt: now });
   state.drawRecords.push(record);
-  state.pointLedger.push({
-    ledgerId: 'ledger_' + drawId,
-    familyId: state.familyId,
-    childId: child.childId,
-    delta: -eligibility.pointCost,
-    sourceType: 'prize_draw',
-    sourceId: drawId,
-    actorId: record.actorId,
-    actorType: record.actorType,
-    businessDate,
-    createdAt: now
-  });
+  if (useGift) {
+    record.payment = 'gift';
+  } else {
+    const balances = calculateDrawBalances({ child, businessDate, pointCost: eligibility.pointCost, pointMode: eligibility.pointMode });
+    Object.assign(child, balances, { updatedAt: now });
+    state.pointLedger.push({
+      ledgerId: 'ledger_' + drawId,
+      familyId: state.familyId,
+      childId: child.childId,
+      delta: -eligibility.pointCost,
+      sourceType: 'prize_draw',
+      sourceId: drawId,
+      actorId: record.actorId,
+      actorType: record.actorType,
+      businessDate,
+      createdAt: now
+    });
+  }
 
   const pointsAfter = eligibility.pointMode === 'daily'
-    ? balances.dailyPointBalance
-    : balances.pointBalance;
+    ? (child.dailyPointDate === businessDate ? child.dailyPointBalance : 0)
+    : child.pointBalance;
   return { alreadyDrawn: false, record, pointsAfter };
 }
 

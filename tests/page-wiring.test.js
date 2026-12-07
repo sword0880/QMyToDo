@@ -99,6 +99,54 @@ test('encouragement can choose any first clip and excludes the previous clip', (
   }
 });
 
+test('prize management retries the same confirmed gift after reopening', async (t) => {
+  const cache = new Map(), calls = [];
+  let showModal;
+  const oldWx = global.wx;
+  global.wx = {
+    getStorageSync: (key) => cache.get(key), setStorageSync: (key, value) => cache.set(key, value),
+    removeStorageSync: (key) => cache.delete(key), showToast() {},
+    showModal(options) { showModal = options; }
+  };
+  t.after(() => { global.wx = oldWx; });
+  t.mock.method(parentPin, 'isEnabled', () => false);
+  t.mock.method(api, 'storageMode', () => ({ phase: 'active', envId: 'test-env' }));
+  t.mock.method(api, 'managePrizes', async (args) => {
+    if (args.action === 'list') return {
+      familyId: 'test-family', storageGeneration: 'generation', prizes: [], familySettings: {},
+      children: [{ childId: 'child-1', nickname: '大宝', drawChances: 0 }, { childId: 'child-2', nickname: '二宝', drawChances: 0 }]
+    };
+    calls.push(args);
+    if (calls.length === 1) throw new Error('CLOUD_UNAVAILABLE');
+    return { record: args };
+  });
+
+  const first = instance('pages/prize-management/index');
+  first.onGrantDrawChances();
+  assert.equal(showModal, undefined);
+  first.onLoad({ childId: 'child-1' });
+  await first.onShow();
+  first.onGrantChild({ detail: { value: '1' } });
+  first.onGrantQuantity({ detail: { value: '3' } });
+  first.onGrantDrawChances();
+  assert.match(showModal.content, /二宝.*3/);
+  assert.equal(calls.length, 0);
+  await showModal.success({ confirm: true });
+  assert.equal(first.data.pendingGrant, true);
+
+  const reopened = instance('pages/prize-management/index');
+  reopened.onLoad({ childId: 'child-1' });
+  await reopened.onShow();
+  assert.equal(reopened.data.grantChildIndex, 1);
+  assert.equal(reopened.data.grantQuantity, '3');
+  assert.equal(reopened.data.pendingGrant, true);
+  await reopened.onGrantDrawChances();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.equal(reopened.data.pendingGrant, false);
+  assert.equal(cache.size, 0);
+});
+
 test('clear-family form submits the PIN only after the final confirmation', async () => {
   const originalClear = backup.clearFamilyData;
   const submitted = [];

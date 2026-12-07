@@ -230,7 +230,7 @@ function createWxFileDriver(getWx) {
     try {
       if (pointer.version !== 1 || !RESET_SLOTS.includes(activeSlot)) throw new Error('INVALID_LOCAL_MANIFEST');
       const snapshot = decode(STORAGE_KEY, readSlot(STORAGE_KEY, activeSlot));
-      if (!canPartition(snapshot) || HISTORY_KEYS.some((key) => snapshot[key].length > 0)) throw new Error('INVALID_LOCAL_DATA');
+      if (!canPartition(snapshot) || HISTORY_KEYS.some((key) => snapshot[key] && snapshot[key].length > 0)) throw new Error('INVALID_LOCAL_DATA');
       const targets = clearTargets(activeSlot);
       for (const file of targets.files) {
         try { fileSystem().unlinkSync(root() + '/' + file); }

@@ -2,7 +2,7 @@
 
 > 版本：V1.7
 > 状态：第一阶段本地存储，第二阶段家长端存储模式已实现，待真实环境验收
-> 日期：2026-12-02
+> 日期：2026-12-07
 
 ## 1. 产品目标
 
@@ -130,6 +130,12 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 - 当前默认每次消耗 7 分、每日最多 1 次。
 - 跨日清零当日可用积分与抽奖次数，历史记录不删除。
 
+### 家长赠送抽奖机会
+
+- 家长可从「积分与奖品」为指定孩子每次赠送 1–100 次机会。两个孩子的次数独立，未使用的次数可跨天保留。
+- 抽奖优先使用赠送机会，每次用掉一次，不扣积分，也不占每日积分抽奖上限。宝箱与转盘都使用原奖池和库存规则，奖池无奖品时保留赠送机会。
+- 重试同一笔赠送只记录一次。旧资料的赠送次数默认为零，历史积分、奖品和抽奖记录继续使用。
+
 ### 抽奖形式
 - 神秘宝箱：开启动画后展示已确定结果。
 - 幸运大转盘：旋转动画后展示已确定结果。
@@ -138,7 +144,7 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 - 累计模式默认每次扣 10 分；每日模式默认每次扣 7 分、每日最多 1 次，家长可调整默认参数。
 - 积分扣减、积分流水、奖品库存扣减和抽奖记录必须在同一业务事务中提交；第一阶段为本地单快照提交，第二阶段为服务端数据库事务，失败不得报告成功或保留部分业务变更。
 - 每次抽奖由客户端生成 requestId；相同孩子 + requestId 始终返回原中奖记录。弱网重试必须复用同一个 requestId。
-- 不同 requestId 代表不同抽奖意图；只有当前积分余额、每日次数和奖品库存仍满足条件时才可再次抽奖。
+- 不同 requestId 代表不同抽奖意图。奖池有可用奖品时，可使用赠送机会或按当前积分抽奖规则抽取。
 
 ## 6. 页面范围
 
@@ -185,7 +191,8 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 | point_ledger | ledgerId、familyId、childId、delta、sourceType、sourceId、actorId、actorType、businessDate、createdAt |
 | family_settings | familyId、pointMode、drawStyle、timezone、cumulativeDrawCost、dailyDrawCost、dailyDrawLimit、pendingPointMode（目标模式及生效日） |
 | prizes | prizeId、familyId、name、icon、description、weight、stock（-1 表示不限量）、enabled、sort、deletedAt |
-| draw_records | drawId、familyId、childId、prizeId、prizeName、prizeIcon、drawStyle、pointMode、pointCost、businessDate、requestId、actorId、actorType、ruleSnapshot、createdAt |
+| draw_records | drawId、familyId、childId、prizeId、prizeName、prizeIcon、drawStyle、pointMode、pointCost、businessDate、requestId、actorId、actorType、ruleSnapshot、createdAt。使用赠送机会时标记 `payment: 'gift'` |
+| drawChanceGrants | grantId、familyId、childId、quantity、requestId、actorId、actorType、businessDate、createdAt |
 | operation_logs | operatorId、action、reason、before、after、createdAt |
 
 关键约束：
@@ -304,6 +311,8 @@ QMyToDo 是面向家庭的微信小程序，通过每日事项、积分和趣味
 | AT-40 | 跨年数据及分年备份 | 历史按业务年份存为独立文件。新年打卡或跨年冲正不改旧年事实。导入需同批次索引及全部年份，对账通过才替换 |
 | AT-41 | 设备配置云端及换机 | 保存环境 ID 后仍可离线使用。家长确认迁移后启用 CloudBase。另一台设备用同一个微信账号主动连接后可读取同一云端家庭，原本机资料保留 |
 | AT-42 | 设备从云端切回离线 | 下载期间云端版本变化会提示重试。保存前可取消，保存后中断可继续切换。完成后当前设备可断网打卡，切换前的本机副本仍可导出，另一台设备继续使用云端家庭 |
+| AT-43 | 家长赠送抽奖机会 | 指定孩子可在积分不足或达到每日积分抽奖上限时用赠送机会抽奖。重试不重复发放，库存失败不消耗机会，另一个孩子的次数不变 |
+| AT-44 | 赠送功能兼容旧资料 | 旧备份可恢复且默认没有赠送次数。新备份恢复或云端迁移后，保留赠送记录、已使用记录及剩余次数 |
 
 ## 14. 变更纪律
 

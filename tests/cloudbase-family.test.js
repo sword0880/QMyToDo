@@ -221,6 +221,54 @@ function phone(invoke) {
     failRemovingMarker: (value) => { failRemove = value; } };
 }
 
+test('CloudBase extends a legacy head and atomically spends only one gifted chance', async () => {
+  const h = harness(), account = h.client('gift-parent'), other = h.client('other-gift-parent');
+  const ownerId = documentId(appId, 'gift-parent');
+  await account.call('initializeFamily');
+  await other.call('initializeFamily');
+  const legacy = await h.store.getHead(ownerId);
+  assert.equal(legacy.counts.drawChanceGrants, undefined);
+  const grant = { action: 'grantDrawChances', childId: 'child-1', quantity: 1, requestId: 'gift-shared-id' };
+  await assert.rejects(other.call('managePrizes', grant, legacy.familyId), /CLOUD_FAMILY_MISMATCH/);
+  h.fail('drawChanceGrants');
+  await assert.rejects(account.repository.managePrizes(grant), /SIMULATED_HISTORY_FAILURE/);
+  assert.equal((await h.store.getHead(ownerId)).revision, legacy.revision);
+  h.fail(undefined);
+  await Promise.all([account.repository.managePrizes(grant), account.repository.managePrizes(grant)]);
+  assert.equal((await account.repository.getRewards('child-1')).drawEligibility.drawChances, 1);
+
+  const draw = { childId: 'child-1', payment: 'gift' };
+  h.fail('drawRecords');
+  await assert.rejects(account.repository.drawPrize({ ...draw, requestId: 'gift-failed' }), /SIMULATED_HISTORY_FAILURE/);
+  assert.equal((await account.repository.getRewards('child-1')).drawEligibility.drawChances, 1);
+  h.fail(undefined);
+  const results = await Promise.allSettled(['gift-draw-1', 'gift-draw-2'].map((requestId) => account.repository.drawPrize({ ...draw, requestId })));
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  const state = await h.store.readState(await h.store.getHead(ownerId));
+  assert.equal(state.drawChanceGrants.length, 1);
+  assert.equal(state.drawRecords.length, 1);
+  assert.equal(state.drawRecords[0].payment, 'gift');
+  assert.equal(state.pointLedger.length, 0);
+  validateState(state, true);
+});
+
+test('gift grants and draws survive cloud import and return to offline', async () => {
+  const h = harness(), account = h.client('gift-migration');
+  const device = phone(account.call);
+  await device.localRepository.managePrizes({ childId: 'child-1', action: 'grantDrawChances', quantity: 2, requestId: 'gift-before-upload' });
+  await device.localRepository.drawPrize({ childId: 'child-1', requestId: 'gift-spent-before-upload' });
+  const verified = await device.cutover.stage('gift-import-request');
+  assert.equal(verified.counts.drawChanceGrants, 1);
+  await device.cutover.publish();
+  assert.equal((await account.repository.getRewards('child-1')).drawEligibility.drawChances, 1);
+  await account.repository.managePrizes({ childId: 'child-1', action: 'grantDrawChances', quantity: 3, requestId: 'gift-after-upload' });
+  await device.cutover.returnOffline();
+  assert.equal((await device.localRepository.getRewards('child-1')).drawEligibility.drawChances, 4);
+  assert.equal((await device.localRepository.getRewards('child-1')).drawRecords[0].payment, 'gift');
+  await assert.rejects(importProtocol.createCloudImport(async (operation) => operation === 'beginImport' ? { migrationId: 'test' } : {})
+    .stage(device.localStore.query((state) => state), 'old-gateway-request'), /CLOUD_DRAW_CHANCE_IMPORT_MISMATCH/);
+});
+
 test('cutover freezes local writes and resumes an ambiguous cloud publish without falling back', async () => {
   const h = harness(), account = h.client('parent');
   let disconnect = true;

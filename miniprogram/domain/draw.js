@@ -8,6 +8,14 @@ const DEFAULT_DRAW_RULES = {
   dailyDrawCost: 7,
   dailyDrawLimit: 1
 };
+const MAX_DRAW_CHANCE_GRANT = 100;
+
+function getDrawChanceBalance(state, childId) {
+  if (!state.drawChanceGrants || !state.drawChanceGrants.length) return 0;
+  const granted = state.drawChanceGrants.reduce((total, row) => row.childId === childId ? total + row.quantity : total, 0);
+  const used = state.drawRecords.reduce((total, row) => row.childId === childId && row.payment === 'gift' ? total + 1 : total, 0);
+  return granted - used;
+}
 
 const WHEEL_COLORS = [
   '#F7D98D', '#BDE7D0', '#C9DDF8', '#F5C9D4',
@@ -55,21 +63,23 @@ function getDrawEligibility(options) {
     ? rules.dailyDrawCost
     : rules.cumulativeDrawCost;
   const dailyDrawCount = getDailyDrawCount(child, businessDate);
+  const drawChances = source.drawChances || 0;
   let reason = '';
 
   if (Number(source.availablePrizeCount || 0) < 1) {
     reason = 'NO_AVAILABLE_PRIZES';
-  } else if (pointMode === POINT_MODES.DAILY && dailyDrawCount >= rules.dailyDrawLimit) {
+  } else if (!drawChances && pointMode === POINT_MODES.DAILY && dailyDrawCount >= rules.dailyDrawLimit) {
     reason = 'DAILY_DRAW_LIMIT_REACHED';
-  } else if (points < pointCost) {
+  } else if (!drawChances && points < pointCost) {
     reason = 'INSUFFICIENT_POINTS';
   }
 
   return {
     pointMode,
     points,
-    pointCost,
-    remainingPoints: Math.max(0, pointCost - points),
+    pointCost: drawChances ? 0 : pointCost,
+    remainingPoints: drawChances ? 0 : Math.max(0, pointCost - points),
+    drawChances,
     dailyDrawCount,
     dailyDrawLimit: rules.dailyDrawLimit,
     canDraw: !reason,
@@ -195,6 +205,8 @@ function getWheelTargetRotation(currentRotation, prizeId, segments) {
 }
 
 module.exports = {
+  MAX_DRAW_CHANCE_GRANT,
+  getDrawChanceBalance,
   POINT_MODES,
   DEFAULT_DRAW_RULES,
   WHEEL_COLORS,

@@ -4,7 +4,8 @@ const COLLECTIONS = Object.freeze({
   heads: 'qmytodo_v2_family_heads', history: 'qmytodo_v2_history_pages',
   imports: 'qmytodo_v2_imports', parts: 'qmytodo_v2_import_parts'
 });
-const HISTORY = ['completions', 'corrections', 'pointLedger', 'drawRecords'];
+const DRAW_CHANCE_HISTORY = 'drawChanceGrants';
+const HISTORY = ['completions', 'corrections', 'pointLedger', 'drawRecords', DRAW_CHANCE_HISTORY];
 const PAGE_ROWS = 128;
 const QUERY_LIMIT = 24;
 const MAX_DOCUMENT_BYTES = 256 * 1024;
@@ -17,6 +18,7 @@ function unpack(state) {
   const header = { ...state };
   const counts = {};
   for (const key of HISTORY) {
+    if (key === DRAW_CHANCE_HISTORY && header[key] === undefined) continue;
     counts[key] = header[key].length;
     delete header[key];
   }
@@ -52,6 +54,7 @@ function createCloudFamilyStore(db) {
     if (state.familyId !== head.familyId || state.revision !== head.revision) throw new Error('CLOUD_DATA_INCOMPLETE');
     await Promise.all(HISTORY.map(async (kind) => {
       const count = head.counts[kind];
+      if (kind === DRAW_CHANCE_HISTORY && count === undefined) return;
       if (!Number.isSafeInteger(count) || count < 0 || count > 2000000) throw new Error('CLOUD_DATA_INCOMPLETE');
       const pages = await readRows(COLLECTIONS.history, { datasetId: head.datasetId, kind }, 'page', Math.ceil(count / PAGE_ROWS));
       state[kind] = [];
@@ -85,7 +88,7 @@ function createCloudFamilyStore(db) {
   function* changedPages(datasetId, state, counts) {
     for (const kind of HISTORY) {
       const start = counts[kind] || 0;
-      const rows = state[kind];
+      const rows = kind === DRAW_CHANCE_HISTORY && state[kind] === undefined ? [] : state[kind];
       if (rows.length < start) throw new Error('CLOUD_HISTORY_NOT_APPEND_ONLY');
       for (let offset = Math.floor(start / PAGE_ROWS) * PAGE_ROWS; rows.length > start && offset < rows.length; offset += PAGE_ROWS) {
         yield { datasetId, kind, page: offset / PAGE_ROWS, rows: serialize(rows.slice(offset, offset + PAGE_ROWS)) };
@@ -107,7 +110,7 @@ function createCloudFamilyStore(db) {
   async function writeRevision(ownerId, expected, next) {
     if (next.revision !== expected.revision + 1 || next.familyId !== expected.familyId) throw new Error('INVALID_CLOUD_REVISION');
     const packed = unpack(next);
-    if (HISTORY.some((kind) => packed.counts[kind] - expected.counts[kind] > 1)) throw new Error('CLOUD_MUTATION_TOO_LARGE');
+    if (HISTORY.some((kind) => (packed.counts[kind] || 0) - (expected.counts[kind] || 0) > 1)) throw new Error('CLOUD_MUTATION_TOO_LARGE');
     const pages = Array.from(changedPages(expected.datasetId, next, expected.counts));
     return db.runTransaction(async (transaction) => {
       const current = await read(transaction, COLLECTIONS.heads, ownerId);
@@ -223,4 +226,4 @@ function createCloudFamilyStore(db) {
   return { getHead, readState, readExportPage, writeRevision, publish, beginImport, putPart, readImport, cancelImport, removeImportParts };
 }
 
-module.exports = { createCloudFamilyStore, COLLECTIONS, documentId, PAGE_ROWS };
+module.exports = { createCloudFamilyStore, COLLECTIONS, documentId, PAGE_ROWS, HISTORY, DRAW_CHANCE_HISTORY };

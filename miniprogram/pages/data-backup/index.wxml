@@ -18,6 +18,7 @@
     <block wx:if="{{cloudSummary}}">
       <view class="description">已核对 {{cloudSummary.counts.children}} 位孩子、{{cloudSummary.counts.tasks}} 项事项、{{cloudSummary.counts.prizes}} 项奖品。</view>
       <view class="description">{{cloudSummary.counts.completions}} 条打卡、{{cloudSummary.counts.pointLedger}} 条积分流水、{{cloudSummary.counts.corrections}} 条纠错、{{cloudSummary.counts.drawRecords}} 条抽奖记录。</view>
+      <view wx:if="{{cloudSummary.counts.drawChanceGrants}}" class="description">{{cloudSummary.counts.drawChanceGrants}} 条抽奖机会赠送记录。</view>
       <view wx:for="{{cloudSummary.balances}}" wx:key="childId" class="description">{{item.nickname}} · 累计剩余 {{item.pointBalance}} 分</view>
     </block>
     <view wx:if="{{cloudError}}" class="parent-pin-error" aria-role="alert">{{cloudError}}</view>

@@ -359,6 +359,66 @@ test('failed year index publish does not change active year references or logica
   refs.forEach(([file, text]) => assert.equal(h.files.get('/user/' + file), text));
 });
 
+test('gift draws preserve older backups, paid history, and daily counters across upgrades', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2025-12-31T12:00:00Z') });
+  const h = harness(), repo = h.newRepository();
+  const initial = createInitialState();
+  initial.familySettings.pointMode = 'daily';
+  h.store.replace(initial);
+  const childId = 'child-1';
+  await repo.correction({ childId, requestId: 'opening-points', kind: 'adjustment', delta: 14, reason: '测试积分' });
+  await repo.drawPrize({ childId, requestId: 'old-paid-draw' });
+
+  const backup = createBackupService(h.store);
+  const before = h.driver.get(STORAGE_KEY);
+  const legacyAnnual = backup.exportAnnualBackup().files.map((file) => file.text);
+  assert.equal(JSON.parse(legacyAnnual[0]).counts.drawChanceGrants, undefined);
+  const olderPhone = harness();
+  createBackupService(olderPhone.store).restoreAnnualBackup(legacyAnnual);
+  const restoredLegacy = olderPhone.newRepository();
+  const atLimit = await restoredLegacy.getRewards(childId);
+  assert.equal(atLimit.drawEligibility.drawChances, 0);
+  assert.equal(atLimit.drawEligibility.reason, 'DAILY_DRAW_LIMIT_REACHED');
+  await restoredLegacy.managePrizes({ childId, quantity: 1, requestId: 'gift-at-daily-limit', action: 'grantDrawChances' });
+  await restoredLegacy.drawPrize({ childId, requestId: 'gift-at-limit', payment: 'gift' });
+  const afterLimitDraw = await restoredLegacy.getRewards(childId);
+  assert.equal(afterLimitDraw.drawEligibility.reason, 'DAILY_DRAW_LIMIT_REACHED');
+  assert.equal(afterLimitDraw.points.points, atLimit.points.points);
+
+  const grant = { childId, quantity: 2, requestId: 'parent-gift-1', action: 'grantDrawChances' };
+  t.mock.timers.tick(86400000);
+  h.failPointer(true);
+  await assert.rejects(repo.managePrizes(grant), /POINTER_WRITE_FAILED/);
+  assert.equal((await repo.getRewards(childId)).drawEligibility.drawChances, 0);
+  h.failPointer(false);
+  await repo.managePrizes(grant);
+  t.mock.timers.tick(86400000);
+  await repo.managePrizes(grant);
+  assert.equal((await repo.getRewards('child-2')).drawEligibility.drawChances, 0);
+  await assert.rejects(repo.managePrizes({ ...grant, quantity: 3 }), /DRAW_CHANCE_REQUEST_CONFLICT/);
+  await assert.rejects(repo.managePrizes({ ...grant, quantity: 0 }), /INVALID_DRAW_CHANCE_GRANT/);
+  await assert.rejects(repo.drawPrize({ childId, requestId: 'new-gift-draw', payment: 'points' }), /DRAW_PAYMENT_CHANGED/);
+  const gift = await repo.drawPrize({ childId, requestId: 'new-gift-draw', payment: 'gift' });
+  assert.equal(gift.record.payment, 'gift');
+  assert.equal(gift.record.pointCost, 0);
+  assert.equal((await repo.drawPrize({ childId, requestId: 'new-gift-draw', payment: 'gift' })).alreadyDrawn, true);
+
+  const after = h.driver.get(STORAGE_KEY);
+  assert.deepEqual(after.children, before.children);
+  assert.deepEqual(after.pointLedger, before.pointLedger);
+  assert.deepEqual(after.drawRecords[0], before.drawRecords[0]);
+  assert.equal(after.drawChanceGrants.length, 1);
+  assert.equal((await h.newRepository().getRewards(childId)).drawEligibility.drawChances, 1);
+  const restored = harness();
+  createBackupService(restored.store).restoreAnnualBackup(backup.exportAnnualBackup().files.map((file) => file.text));
+  assert.equal((await restored.newRepository().getRewards(childId)).drawEligibility.drawChances, 1);
+  createBackupService(restored.store).restoreBackup(backup.exportBackup());
+  assert.equal((await restored.newRepository().getRewards(childId)).drawEligibility.drawChances, 1);
+  const damaged = JSON.parse(backup.exportBackup());
+  delete damaged.data.drawChanceGrants;
+  assert.throws(() => createBackupService(restored.store).restoreBackup(JSON.stringify(damaged)), /INVALID_LOCAL_DATA/);
+});
+
 test('monolithic v2 file migrates to year index without data loss; missing year fails closed', async () => {
   const h = harness(), repo = h.newRepository();
   await repo.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });

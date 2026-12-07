@@ -26,23 +26,30 @@ function prepareCloudImport(snapshot) {
     if (bytes > MAX_IMPORT_BYTES) throw new Error('CLOUD_IMPORT_TOO_LARGE');
   }
   parts.push(text.slice(start));
-  return { parts, descriptor: { sourceFamilyId: data.familyId, sourceRevision: data.revision,
+  return { parts, drawChanceGrantCount: data.drawChanceGrants ? data.drawChanceGrants.length : 0,
+    descriptor: { sourceFamilyId: data.familyId, sourceRevision: data.revision,
     bytes, parts: parts.length, checksum: fingerprint(text) } };
 }
 
 function createCloudImport(invoke) {
   const begin = (descriptor, requestId) => invoke('beginImport', { descriptor, requestId });
-  const verify = (migrationId) => invoke('verifyImport', { migrationId });
+  async function verify(migrationId, drawChanceGrantCount = 0) {
+    const result = await invoke('verifyImport', { migrationId });
+    if (drawChanceGrantCount && (!result || !result.counts || result.counts.drawChanceGrants !== drawChanceGrantCount)) {
+      throw new Error('CLOUD_DRAW_CHANCE_IMPORT_MISMATCH');
+    }
+    return result;
+  }
   async function upload(migrationId, parts) {
     for (const [index, text] of parts.entries()) await invoke('putImportPart', { migrationId, index, text });
   }
   return {
     begin, upload, verify,
     async stage(snapshot, requestId) {
-      const { descriptor, parts } = prepareCloudImport(snapshot);
+      const { descriptor, parts, drawChanceGrantCount } = prepareCloudImport(snapshot);
       const { migrationId } = await begin(descriptor, requestId);
       await upload(migrationId, parts);
-      return verify(migrationId);
+      return verify(migrationId, drawChanceGrantCount);
     },
     publish: (migrationId, descriptor) => invoke('publishImport', {
       migrationId, sourceRevision: descriptor.sourceRevision, checksum: descriptor.checksum

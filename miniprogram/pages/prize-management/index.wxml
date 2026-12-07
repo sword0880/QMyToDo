@@ -1,6 +1,22 @@
 <import src="../../templates/parent-lock.wxml" />
 <template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
 <view wx:else class="page">
+  <view wx:if="{{children.length}}" class="card settings-card">
+    <view class="section-title">赠送抽奖机会</view>
+    <view class="setting-label">赠送次数优先使用，可留到以后。抽奖不扣积分，也不占每日积分抽奖次数。</view>
+    <view class="field-label">送给谁</view>
+    <picker range="{{children}}" range-key="nickname" value="{{grantChildIndex}}" bindchange="onGrantChild" disabled="{{saving || loading || pendingGrant}}">
+      <view class="field-input">{{children[grantChildIndex].nickname}} · 剩余 {{children[grantChildIndex].drawChances}} 次 ›</view>
+    </picker>
+    <view class="field-label">赠送次数（1–{{maxDrawChanceGrant}}）</view>
+    <input class="field-input" type="number" value="{{grantQuantity}}" bindinput="onGrantQuantity" disabled="{{saving || loading || pendingGrant}}" />
+    <view wx:if="{{grantError}}" class="parent-pin-error" aria-role="alert">{{grantError}}</view>
+    <button class="save-settings" bindtap="onGrantDrawChances" disabled="{{saving || loading || errorMessage}}">{{pendingGrant ? '重试本次赠送' : '赠送抽奖机会'}}</button>
+  </view>
+  <view wx:elif="{{!loading && !errorMessage}}" class="card settings-card">
+    <view class="section-title">赠送抽奖机会</view>
+    <view class="setting-label">更新 CloudBase 云函数后即可赠送。</view>
+  </view>
   <view class="card settings-card">
     <view class="section-title">家庭积分模式</view>
     <view class="setting-label">当前：{{pointMode === 'daily' ? '每日积分' : '累计积分'}}</view>

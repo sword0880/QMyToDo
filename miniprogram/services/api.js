@@ -1,11 +1,11 @@
-const { repository } = require('./repositories/index');
+const { repository, storageMode } = require('./repositories/index');
 const { isValidDrawRequestId } = require('../domain/draw');
 
 async function drawPrize(options) {
   const childId = String(options && options.childId || '').trim();
   const requestId = String(options && options.requestId || '').trim();
   if (!childId || !isValidDrawRequestId(requestId)) throw new Error('INVALID_DRAW_REQUEST');
-  const response = await repository.drawPrize({ childId, requestId });
+  const response = await repository.drawPrize({ childId, requestId, ...(options.payment === undefined ? {} : { payment: options.payment }) });
   const record = response && response.record;
   if (!record || record.childId !== childId || record.requestId !== requestId) {
     throw new Error('INVALID_DRAW_RESPONSE');
@@ -14,6 +14,7 @@ async function drawPrize(options) {
 }
 
 module.exports = {
+  storageMode,
   bootstrap: () => repository.bootstrap(),
   getDashboard: (childId) => repository.getDashboard(childId),
   checkInTask: (options) => repository.checkInTask(options),

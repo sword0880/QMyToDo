@@ -51,7 +51,7 @@
     <block wx:elif="{{kind === 'draws'}}">
       <view wx:for="{{rows}}" wx:key="drawId" class="record">
         <view class="name">{{item.prizeIcon}} {{item.prizeName}}</view>
-        <view class="tip">{{item.businessDate}} · {{item.drawStyle === 'wheel' ? '幸运转盘' : '神秘宝箱'}} · -{{item.pointCost}} 分</view>
+        <view class="tip">{{item.businessDate}} · {{item.drawStyle === 'wheel' ? '幸运转盘' : '神秘宝箱'}} · {{item.payment === 'gift' ? '赠送机会' : '-' + item.pointCost + ' 分'}}</view>
         <view wx:if="{{item.prizeDescription}}" class="tip">{{item.prizeDescription}}</view>
       </view>
     </block>

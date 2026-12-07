@@ -1,5 +1,5 @@
 const { validateState } = require('./local-state');
-const { HISTORY_KEYS } = require('./year-partition');
+const { HISTORY_KEYS, DRAW_CHANCE_HISTORY } = require('./year-partition');
 
 async function downloadCloudFamily(invoke, familyId) {
   const manifest = await invoke('exportManifest', {}, familyId);
@@ -14,6 +14,7 @@ async function downloadCloudFamily(invoke, familyId) {
 
   await Promise.all(HISTORY_KEYS.map(async (kind) => {
     const count = counts[kind];
+    if (kind === DRAW_CHANCE_HISTORY && count === undefined) return;
     if (!Number.isSafeInteger(count) || count < 0 || count > 2000000) throw new Error('INVALID_CLOUD_RESPONSE');
     const rows = [];
     for (let page = 0; page * pageRows < count; page += 1) {

@@ -14,7 +14,7 @@
           <view class="point-number">{{points.points}} 分</view>
           <view class="point-caption">当前可用积分</view>
         </view>
-        <view class="cost-badge">本次消耗 {{drawEligibility.pointCost}} 分</view>
+        <view class="cost-badge">{{drawEligibility.drawChances ? '赠送机会 ' + drawEligibility.drawChances + ' 次' : '本次消耗 ' + drawEligibility.pointCost + ' 分'}}</view>
       </view>
       <view class="hint">{{drawHint}}</view>
     </view>
@@ -52,7 +52,7 @@
       <view class="result-title">恭喜获得</view>
       <view class="result-prize">{{drawResult.prizeName}}</view>
       <view wx:if="{{drawResult.prizeDescription}}" class="result-description">{{drawResult.prizeDescription}}</view>
-      <view class="result-cost">已扣除 {{drawResult.pointCost}} 分</view>
+      <view class="result-cost">{{drawResult.payment === 'gift' ? '已使用 1 次赠送机会' : '已扣除 ' + drawResult.pointCost + ' 分'}}</view>
     </view>
 
     <view class="card prize-card">
@@ -83,7 +83,7 @@
           <view class="history-prize">{{item.prizeName}}</view>
           <view class="history-meta">{{item.businessDate}} · {{item.drawStyle === 'wheel' ? '幸运转盘' : '神秘宝箱'}}</view>
         </view>
-        <view class="history-cost">-{{item.pointCost}} 分</view>
+        <view class="history-cost">{{item.payment === 'gift' ? '赠送机会' : '-' + item.pointCost + ' 分'}}</view>
       </view>
     </view>
   </block>

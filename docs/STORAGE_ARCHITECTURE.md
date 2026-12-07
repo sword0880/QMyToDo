@@ -1,6 +1,6 @@
 # QMyToDo 存储架构、备份和迁移契约
 
-> 版本：1.3 | 更新：2026-12-02
+> 版本：1.3 | 更新：2026-12-07
 > 第一阶段使用正式本地存储。第二阶段家长端 CloudBase 接入已实现，测试环境待部署。
 
 ## 1. 边界与唯一事实源
@@ -25,8 +25,8 @@
 | getDashboard | childId | child、familySettings、businessDate、points、tasks | 一致快照，只读 |
 | checkInTask | { childId, taskId, requestId? } | { alreadyCompleted, completion } | 完成记录、正向流水、孩子余额同一事务 |
 | getRewards | childId | child、actorType、familySettings、businessDate、points、drawEligibility、prizes、drawRecords | 一致快照，按孩子读取最近 20 条 |
-| managePrizes | { childId, action, ...fields } | list: prizes + familySettings；save: prize；delete: deleted；settings: familySettings | list 只读；save/delete/settings 原子更新 |
-| drawPrize | { childId, requestId } | { alreadyDrawn, record, pointsAfter } | 余额、负向流水、抽奖记录、库存、次数同一事务 |
+| managePrizes | { childId, action, ...fields } | `list` 返回奖品、设置和各孩子赠送余量。`grantDrawChances` 接收 `quantity`、`requestId` 并返回赠送记录 | 赠送由家长发起，同一家庭相同请求 ID 只发放一次 |
+| drawPrize | { childId, requestId, payment? } | { alreadyDrawn, record, pointsAfter } | 积分抽奖扣积分并写流水。赠送抽奖由中奖记录核销一次机会。两种方式均与奖品库存原子提交 |
 | updateChildProfile | { childId, nickname?, avatarId?, checkInMode? } | 更新后 child | 原子更新对应孩子 |
 | manageTasks | { action, taskId?, title?, icon?, applicableChildIds?, effectiveFrom?, repeat?, weekdays?, enabled?, direction? } | list: tasks + children；save/toggle/delete: task；move: tasks | 查询只读；写入原子更新任务，不删历史 |
 | setPointMode | { pointMode } | familySettings（含 pendingPointMode） | 次日生效；同模式可取消待切换 |
@@ -45,12 +45,12 @@
 | 项目 | 定义 |
 |---|---|
 | 主索引文件 | wx.env.USER_DATA_PATH/qmytodo-main-0.json、qmytodo-main-1.json 双槽轮换；格式 QMyToDo.YearIndex v1，保存家庭/孩子余额/设置/任务/奖品、集合计数、年度引用及校验值；qmytodo.file-manifest.v1.main 保存活动索引槽位 |
-| 年度历史文件 | qmytodo-main-year-YYYY-版本号.json；按 businessDate 年份保存 completions、corrections、pointLedger、drawRecords。每条事实记录含原数组 sequence，重组保持提交顺序；正常每年只使用已发布引用版本，旧索引仍引用的上一版本保留以供恢复 |
+| 年度历史文件 | qmytodo-main-year-YYYY-版本号.json，按 businessDate 保存年度历史。每条事实记录含原数组 sequence，重组保持提交顺序。旧索引仍引用的上一版本保留以供恢复 |
 | 旧缓存键 | qmytodo.demo.v1，仅首次兼容迁移，迁移后只读保留为旧证据，不再作为事实源 |
 | 快照版本 | schemaVersion=2；revision 从 0 开始，每次成功的业务变更加 1；v1 自动兼容升级 |
 | 家庭 | familyId（旧 demo-family 保留；新家庭生成本机 ID）、familySettings |
 | 孩子与任务 | children、tasks |
-| 事实记录 | completions（任务快照）、corrections（冲正/调整）、pointLedger、drawRecords |
+| 事实记录 | completions（任务快照）、corrections（冲正/调整）、pointLedger、drawRecords，以及可选的 drawChanceGrants（家长赠送抽奖机会） |
 | 奖品 | prizes，保留软删除记录与历史中奖快照 |
 | 恢复前副本 | qmytodo-pre-restore-0.json / -1.json 独立索引与 pre-restore-year-YYYY 版本文件（可验证快照）；异常原始证据按独立副本保存；指针 qmytodo.file-manifest.v1.pre-restore |
 
@@ -100,7 +100,8 @@ v1→v2 补齐任务的孩子范围、长期生效、每天重复及星期列表
 ### 分年备份文件契约
 
 - 家庭索引：QMyToDo.AnnualBackupIndex v1，bundleId、exportedAt、header、counts、years（年份及内容校验值）。
-- 年文件：QMyToDo.AnnualBackupYear v1，同 bundleId、year、part（按原 sequence 保存四种事实）。
+- 年文件 QMyToDo.AnnualBackupYear v1 使用相同的 bundleId，按 year 和原 sequence 保存当年记录。旧版本缺少 `drawChanceGrants` 时按零条读取，原有年度文件及其校验值可继续使用。
+- 赠送余额按每位孩子的已赠送总次数减去标记为 `payment: 'gift'` 的抽奖记录数计算。赠送抽奖的 `pointCost` 为 0，不生成积分流水。恢复时核对赠送、核销和积分，防止缺失或重复计算。
 - 文件名 QMyToDo-<批次>-index.json、QMyToDo-<批次>-YYYY.json。单个年文件便于保存或阅读，但无完整家庭余额与其他年份，不能单独整库恢复。恢复必须同批次全部文件，对账后单事务发布。内容校验用于发现偶然损坏/混批，不是加密或签名。
 
 ## 5. 第二阶段 CloudBase 迁移
@@ -112,7 +113,7 @@ v1→v2 补齐任务的孩子范围、长期生效、每天重复及星期列表
 | 本机快照 | CloudBase 存储 | 处理 |
 |---|---|---|
 | 家庭 ID、设置、孩子、事项和奖品 | `qmytodo_v2_family_heads` | 可信 AppID 和 OPENID 派生云家庭 ID，保留家庭规则、昵称、头像、积分、日期、次数、事项范围和奖品库存 |
-| 打卡、纠错、积分流水和抽奖记录 | `qmytodo_v2_history_pages` | 按数据集、历史类别和页号隔离，单页最多 128 条，保留原 ID、引用、追加顺序、快照、库存结果及请求 ID |
+| 打卡、纠错、积分流水、抽奖和赠送机会记录 | `qmytodo_v2_history_pages` | 按数据集、历史类别和页号隔离，单页最多 128 条，保留原 ID、引用、追加顺序、快照、库存结果及请求 ID |
 | 本机操作者 | 导入历史事件 | 标记 `local-import`，保存原 actorId/source，新记录的操作者由可信微信上下文派生 |
 | 迁移状态及上传分片 | `qmytodo_v2_imports`、`qmytodo_v2_import_parts` | 按家长隔离，分片最多 48 KiB，导入最多 32 MiB。核验分片、校验值和积分后，由用户确认发布 |
 
@@ -129,7 +130,7 @@ v1→v2 补齐任务的孩子范围、长期生效、每天重复及星期列表
 
 ### 从云端切回离线
 
-1. 家长确认后写入 `returning` 标记。客户端调用 `exportManifest` 获取家庭索引和版本，再用 `exportPage` 分页下载打卡、纠错、积分流水和抽奖记录。
+1. 家长确认后写入 `returning` 标记。客户端调用 `exportManifest` 获取家庭索引和版本，再用 `exportPage` 分页下载各类历史，包括抽奖及赠送机会记录。
 2. 客户端核验家庭、记录数、引用和积分，再用 `finishExport` 确认数据版本。下载期间云端版本发生变化时，提示重试，当前设备保持切换状态。
 3. 本机先保留切换前的快照为恢复前副本，再发布已校验的云端快照。成功后清除切换标记，当前设备开始使用本机资料。写入前可取消，写入后如遇中断，重新进入可直接完成切换。
 4. 其他设备仍可使用云端家庭。切回离线后产生的资料留在当前设备，后来重新连接同一个云端家庭时不会自动合并。

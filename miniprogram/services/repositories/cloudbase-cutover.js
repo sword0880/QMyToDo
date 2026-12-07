@@ -80,7 +80,7 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
         if (!sameSource(marker.descriptor, snapshot.descriptor)) throw new Error('CLOUD_IMPORT_SOURCE_MISMATCH');
         marker = await withMigrationId(marker);
         if (marker.phase !== 'verified') await remote.upload(marker.migrationId, snapshot.parts);
-        const verified = await remote.verify(marker.migrationId);
+        const verified = await remote.verify(marker.migrationId, snapshot.drawChanceGrantCount);
         if (!verified || verified.status !== 'verified' || verified.migrationId !== marker.migrationId
           || !verified.descriptor || !sameSource(marker.descriptor, verified.descriptor)) throw new Error('INVALID_CLOUD_RESPONSE');
         storage.write({ ...marker, phase: 'verified' });

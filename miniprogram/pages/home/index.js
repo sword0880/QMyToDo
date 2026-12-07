@@ -113,6 +113,7 @@ Page({
         taskCount: (dashboard.tasks || []).length,
         taskProgress: (dashboard.tasks || []).length ? Math.round(((dashboard.tasks || []).filter((item) => item.completed).length / (dashboard.tasks || []).length) * 100) : 0,
         points: dashboard.points,
+        drawChances: dashboard.drawChances || 0,
         pointModeLabel: modeLabel,
         pendingPointMode: settings.pendingPointMode || null,
         checkInModeLabel,

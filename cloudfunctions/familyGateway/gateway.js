@@ -1,17 +1,19 @@
-const { documentId, PAGE_ROWS } = require('./store');
+const { documentId, PAGE_ROWS, HISTORY, DRAW_CHANCE_HISTORY } = require('./store');
 
 const CHILD_QUERIES = new Set(['getDashboard', 'getRewards']);
 const BUSINESS_OPERATIONS = new Set(['bootstrap', 'getDashboard', 'getRewards', 'checkInTask', 'managePrizes', 'drawPrize',
   'updateChildProfile', 'manageTasks', 'setPointMode', 'correction', 'getHistory']);
 const CHECKSUM = /^\d+-[0-9a-f]{8}$/;
 const MIGRATION_ID = /^[0-9a-f]{32}$/;
+const FAMILY_ROWS = ['children', 'tasks', 'prizes', ...HISTORY];
 
 function createFamilyGateway({ store, operations, createInitialState, validateState, fingerprint, limits, expectedAppId }) {
   const { MAX_IMPORT_BYTES, PART_BYTES, MAX_PARTS } = limits;
 
   function makeFamily(snapshot, ownerId, imported) {
     const state = { ...snapshot, familyId: 'cloud-' + ownerId, storageGeneration: 'cloud-' + ownerId };
-    for (const kind of ['children', 'tasks', 'prizes', 'completions', 'corrections', 'pointLedger', 'drawRecords']) {
+    for (const kind of FAMILY_ROWS) {
+      if (kind === DRAW_CHANCE_HISTORY && snapshot[kind] === undefined) continue;
       state[kind] = snapshot[kind].map((row) => {
         const copy = { ...row, familyId: state.familyId };
         if (imported && !['children', 'tasks', 'prizes'].includes(kind)) {
@@ -86,7 +88,9 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
     const { state, descriptor } = await readVerifiedImport(ownerId, migrationId);
     if (operation === 'verifyImport') {
       const counts = {};
-      for (const name of ['children', 'tasks', 'prizes', 'completions', 'corrections', 'pointLedger', 'drawRecords']) counts[name] = state[name].length;
+      for (const name of FAMILY_ROWS) {
+        if (state[name] !== undefined) counts[name] = state[name].length;
+      }
       const balances = state.children.map(({ childId, nickname, pointBalance, dailyPointBalance, dailyPointDate, dailyDrawCount, dailyDrawDate }) =>
         ({ childId, nickname, pointBalance, dailyPointBalance, dailyPointDate, dailyDrawCount, dailyDrawDate }));
       return { migrationId, descriptor, counts, balances, status: 'verified' };

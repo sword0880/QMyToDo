@@ -1,6 +1,6 @@
 const config = require('../../config/index');
 const { createInitialState, DEFAULT_PRIZES } = require('./initial-state');
-const { isValidDrawRequestId } = require('../../domain/draw');
+const { isValidDrawRequestId, MAX_DRAW_CHANCE_GRANT } = require('../../domain/draw');
 const { createWxFileDriver, STORAGE_KEY, PRE_RESTORE_KEY } = require('./wx-file-driver');
 
 const SCHEMA_VERSION = 2;
@@ -43,6 +43,7 @@ function validateState(state, audit = false) {
   const prizes = indexBy(state.prizes, 'prizeId');
   const completions = indexBy(state.completions, 'completionId');
   const draws = indexBy(state.drawRecords, 'drawId');
+  const grants = indexBy(state.drawChanceGrants === undefined ? [] : state.drawChanceGrants, 'grantId');
   const corrections = indexBy(state.corrections, 'correctionId');
   const ledger = indexBy(state.pointLedger, 'ledgerId');
   requireValid(children.size === 2);
@@ -81,14 +82,33 @@ function validateState(state, audit = false) {
       && typeof snapshot.legacy === 'boolean');
     refs.set('task_completion:' + row.completionId, { row, delta: 1 });
   });
+  const giftBalances = new Map();
+  const grantRequests = new Set();
+  grants.forEach((row) => {
+    requireValid(row.familyId === state.familyId && children.has(row.childId) && businessDate(row.businessDate)
+      && typeof row.requestId === 'string' && row.requestId === row.requestId.trim() && isValidDrawRequestId(row.requestId)
+      && !grantRequests.has(row.requestId) && integer(row.quantity, 1, MAX_DRAW_CHANCE_GRANT)
+      && identifier(row.actorId) && row.actorType === 'parent');
+    grantRequests.add(row.requestId);
+    const balance = (giftBalances.get(row.childId) || 0) + row.quantity;
+    requireValid(integer(balance, 0));
+    giftBalances.set(row.childId, balance);
+  });
   draws.forEach((row) => {
     const key = JSON.stringify([row.childId, row.requestId]);
     requireValid(row.familyId === state.familyId && children.has(row.childId) && prizes.has(row.prizeId)
       && businessDate(row.businessDate) && isValidDrawRequestId(row.requestId) && !drawKeys.has(key)
-      && integer(row.pointCost, 1, 10000) && identifier(row.prizeName)
+      && (row.payment === 'gift' ? row.pointCost === 0 : row.payment === undefined && integer(row.pointCost, 1, 10000))
+      && identifier(row.prizeName)
       && ['cumulative', 'daily'].includes(row.pointMode) && ['chest', 'wheel'].includes(row.drawStyle));
     drawKeys.add(key);
-    refs.set('prize_draw:' + row.drawId, { row, delta: -row.pointCost });
+    if (row.payment === 'gift') {
+      const balance = giftBalances.get(row.childId) || 0;
+      requireValid(balance > 0);
+      giftBalances.set(row.childId, balance - 1);
+    } else {
+      refs.set('prize_draw:' + row.drawId, { row, delta: -row.pointCost });
+    }
   });
   const reversedIds = new Set();
   const correctionRequests = new Set();

@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const { parentPage } = require('../../services/parent-page');
+const { MAX_DRAW_CHANCE_GRANT, isValidDrawRequestId } = require('../../domain/draw');
 
 Page(parentPage({
   data: {
@@ -7,6 +8,12 @@ Page(parentPage({
     saving: false,
     childId: '',
     prizes: [],
+    children: [],
+    grantChildIndex: 0,
+    grantQuantity: '1',
+    maxDrawChanceGrant: MAX_DRAW_CHANCE_GRANT,
+    pendingGrant: false,
+    grantError: '',
     drawStyle: 'chest',
     pointMode: 'cumulative', pendingPointMode: null, selectedPointMode: 'cumulative',
     cumulativeDrawCost: '10',
@@ -38,9 +45,25 @@ Page(parentPage({
     try {
       const result = await api.managePrizes({ action: 'list', childId: this.childId });
       const settings = result.familySettings || {};
+      const children = result.children || [];
+      const mode = api.storageMode();
+      const grantKey = result.familyId
+        ? ['qmytodo.pendingDrawChanceGrant', mode.phase === 'active' ? mode.envId : 'local', result.familyId, result.storageGeneration || ''].join('.')
+        : '';
+      const pending = grantKey && wx.getStorageSync(grantKey);
+      const pendingIndex = pending ? children.findIndex((child) => child.childId === pending.childId) : -1;
+      this._grantKey = grantKey;
+      this._pendingGrant = pendingIndex >= 0 && isValidDrawRequestId(pending.requestId)
+        && Number.isInteger(pending.quantity) && pending.quantity >= 1 && pending.quantity <= MAX_DRAW_CHANCE_GRANT ? pending : null;
+      const selectedChild = this.data.children[this.data.grantChildIndex];
+      const childId = selectedChild ? selectedChild.childId : this.childId;
       this.setData({
         loading: false,
         prizes: result.prizes || [],
+        children,
+        grantChildIndex: this._pendingGrant ? pendingIndex : Math.max(0, children.findIndex((child) => child.childId === childId)),
+        grantQuantity: this._pendingGrant ? String(pending.quantity) : this.data.grantQuantity,
+        pendingGrant: !!this._pendingGrant,
         drawStyle: settings.drawStyle === 'wheel' ? 'wheel' : 'chest',
         pointMode: settings.pointMode, pendingPointMode: settings.pendingPointMode || null,
         selectedPointMode: settings.pendingPointMode ? settings.pendingPointMode.pointMode : settings.pointMode,
@@ -51,6 +74,66 @@ Page(parentPage({
     } catch (error) {
       this.setData({ loading: false, errorMessage: this.messageForError(error) });
     }
+  },
+
+  onGrantChild(event) {
+    this.setData({ grantChildIndex: Number(event.detail.value), grantError: '' });
+  },
+
+  onGrantQuantity(event) {
+    this.setData({ grantQuantity: event.detail.value, grantError: '' });
+  },
+
+  onGrantDrawChances() {
+    if (!this.data.parentOpen || this.data.saving || this.data.loading || !this._grantKey) return;
+    const child = this.data.children[this.data.grantChildIndex];
+    if (!child) return;
+    const quantity = Number(this.data.grantQuantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_DRAW_CHANCE_GRANT) {
+      this.setData({ grantError: '请输入 1–' + MAX_DRAW_CHANCE_GRANT + ' 之间的整数' });
+      return;
+    }
+    this.setData({ saving: true, grantError: '' });
+    if (this._pendingGrant) return this.saveDrawChanceGrant(this._pendingGrant);
+
+    wx.showModal({
+      title: '确认赠送抽奖机会？',
+      content: '送给' + child.nickname + ' ' + quantity + ' 次抽奖机会。',
+      confirmText: '确认赠送',
+      success: (result) => {
+        if (!result.confirm) { this.setData({ saving: false }); return; }
+        return this.saveDrawChanceGrant({ childId: child.childId, quantity,
+          requestId: 'gift-' + Date.now() + '-' + Math.floor(Math.random() * 1000000000) });
+      },
+      fail: () => this.setData({ saving: false })
+    });
+  },
+
+  async saveDrawChanceGrant(grant) {
+    if (!this.data.parentOpen) return;
+    try {
+      wx.setStorageSync(this._grantKey, grant);
+      this._pendingGrant = grant;
+      this.setData({ pendingGrant: true });
+      const { record } = await api.managePrizes({ action: 'grantDrawChances', ...grant });
+      if (!record || record.requestId !== grant.requestId || record.childId !== grant.childId || record.quantity !== grant.quantity) {
+        throw new Error('INVALID_DRAW_CHANCE_RESPONSE');
+      }
+      wx.removeStorageSync(this._grantKey);
+      this._pendingGrant = null;
+      this.setData({ pendingGrant: false, grantQuantity: '1' });
+      await this.loadPrizes();
+      wx.showToast({ title: '已赠送 ' + grant.quantity + ' 次', icon: 'success' });
+    } catch (error) {
+      if (['UNKNOWN_PRIZE_ACTION', 'PARENT_ACCESS_REQUIRED', 'CHILD_NOT_FOUND', 'INVALID_DRAW_CHANCE_GRANT',
+        'DRAW_CHANCE_REQUEST_CONFLICT'].includes(error.message)) {
+        wx.removeStorageSync(this._grantKey);
+        this._pendingGrant = null;
+        this.setData({ pendingGrant: false, grantError: this.messageForError(error) });
+      } else {
+        this.setData({ grantError: this._pendingGrant ? '赠送结果待确认，请重试这笔赠送' : '无法保存赠送请求，请重试' });
+      }
+    } finally { this.setData({ saving: false }); }
   },
 
   onFieldInput(event) {
@@ -234,7 +317,10 @@ Page(parentPage({
     const code = error && error.message ? error.message : String(error || '');
     const messages = {
       CHILD_NOT_FOUND: '没有找到孩子档案',
-      PARENT_ACCESS_REQUIRED: '只有家长可以管理奖品',
+      PARENT_ACCESS_REQUIRED: '只有家长可以管理奖品和赠送机会',
+      INVALID_DRAW_CHANCE_GRANT: '赠送次数或请求无效，请重新填写',
+      DRAW_CHANCE_REQUEST_CONFLICT: '此赠送请求与已保存的记录冲突，请重新操作',
+      UNKNOWN_PRIZE_ACTION: '请更新 CloudBase 云函数后再赠送',
       INVALID_PRIZE_NAME: '奖品名称需为 1 到 30 个字符',
       INVALID_PRIZE_ICON: '请填写有效的奖品图标',
       INVALID_PRIZE_DESCRIPTION: '奖品说明不能超过 80 个字符',
