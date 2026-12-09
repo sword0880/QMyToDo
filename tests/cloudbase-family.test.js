@@ -320,7 +320,7 @@ test('cancelled and definitively refused migrations release the local write lock
   assert.equal((await device.localRepository.getDashboard('child-1')).points.points, 1);
 });
 
-test('the application repository stays local until the cloud cutover is committed', async () => {
+test('the application stays local until cutover and exports restorable cloud backups without switching mode', async () => {
   const h = harness(), account = h.client('parent');
   const config = require('../miniprogram/config/index');
   const moduleId = require.resolve('../miniprogram/services/repositories/index');
@@ -344,6 +344,7 @@ test('the application repository stays local until the cloud cutover is committe
   delete require.cache[moduleId];
   try {
     const { repository, getCloudCutover, storageMode, setCloudEnvironment } = require(moduleId);
+    const backup = require('../miniprogram/services/local-backup');
     const initial = await repository.bootstrap();
     assert.match(initial.familyId, /^local-family-/);
     assert.equal(account.initialized(), 0);
@@ -354,15 +355,33 @@ test('the application repository stays local until the cloud cutover is committe
     assert.equal((await repository.bootstrap()).familyId, initial.familyId);
     assert.equal(account.initialized(), 0);
     const cloudCutover = getCloudCutover();
+    await assert.rejects(backup.exportCloudBackup(false), /CLOUD_CUTOVER_NOT_ACTIVE/);
     await cloudCutover.stage('device-runtime-01');
     assert.equal((await repository.bootstrap()).familyId, initial.familyId);
     const migrated = await cloudCutover.publish();
     assert.equal((await repository.bootstrap()).familyId, migrated.familyId);
     assert.throws(() => setCloudEnvironment('other-env'), /CLOUD_ENV_LOCKED/);
     await repository.checkInTask({ childId: 'child-1', taskId: 'task_bed', requestId: 'runtime-cloud-first' });
+    const localFiles = structuredClone(files);
+    const singleFile = await backup.exportCloudBackup(false);
+    const annualFiles = (await backup.exportCloudBackup(true)).files;
+    assert.ok(annualFiles.length > 1);
+    assert.ok(annualFiles.every(({ name }) => name.startsWith('QMyToDo-cloud-')));
+    const restored = phone(account.call);
+    const restoredBackup = backup.createBackupService(restored.localStore);
+    assert.equal(restoredBackup.restoreBackup(singleFile).familyId, migrated.familyId);
+    assert.equal((await restored.localRepository.getDashboard('child-1')).points.points, 1);
+    const annualRestore = phone(account.call);
+    const annualSummary = backup.createBackupService(annualRestore.localStore).restoreAnnualBackup(annualFiles.map(({ text }) => text));
+    assert.equal(annualSummary.familyId, migrated.familyId);
+    assert.equal(annualSummary.completionCount, 1);
+    assert.equal((await annualRestore.localRepository.getDashboard('child-1')).points.points, 1);
+    assert.deepEqual(files, localFiles);
+    assert.deepEqual(storageMode(), { phase: 'active', envId: 'test-env' });
     const callFunction = account.cloud.callFunction;
     account.cloud.callFunction = async () => { throw new Error('offline'); };
     await assert.rejects(repository.bootstrap(), /CLOUD_UNAVAILABLE/);
+    await assert.rejects(backup.exportCloudBackup(true), /CLOUD_UNAVAILABLE/);
     account.cloud.callFunction = callFunction;
     await cloudCutover.returnOffline();
     assert.deepEqual(storageMode(), { phase: '', envId: 'test-env' });
@@ -377,6 +396,27 @@ test('the application repository stays local until the cloud cutover is committe
     if (originalModule) require.cache[moduleId] = originalModule;
     else delete require.cache[moduleId];
   }
+});
+
+test('a cloud backup refuses a mixed revision and keeps the original data and active mode', async () => {
+  const h = harness(), owner = h.client('parent');
+  const { familyId } = await owner.call('initializeFamily');
+  let writeDuringExport = true;
+  const device = phone(async (operation, args, expectedFamilyId) => {
+    if (operation === 'finishExport' && writeDuringExport) {
+      writeDuringExport = false;
+      await owner.repository.checkInTask({ childId: 'child-2', taskId: 'task_bed', requestId: 'backup-conflict' });
+    }
+    return owner.call(operation, args, expectedFamilyId);
+  });
+  const original = await device.localRepository.bootstrap();
+  await device.cutover.connectExisting();
+  await assert.rejects(device.cutover.readCloudSnapshot(), /CLOUD_EXPORT_CHANGED/);
+  assert.equal(device.storage.read().phase, 'active');
+  assert.deepEqual(await device.localRepository.bootstrap(), original);
+  const snapshot = await device.cutover.readCloudSnapshot();
+  assert.equal(snapshot.familyId, familyId);
+  assert.deepEqual(snapshot.children.map(({ pointBalance }) => pointBalance), [0, 1]);
 });
 
 test('returning offline rejects mixed cloud revisions and can retry or cancel', async () => {

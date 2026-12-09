@@ -1,6 +1,6 @@
 # QMyToDo 技术架构说明
 
-> 版本：0.7 | 更新：2026-12-07
+> 版本：0.7 | 更新：2026-12-09
 > 第一阶段核心业务、事项、模式、纠错、历史、Repository 与异常恢复均已实现代码闭环；微信真机验收待完成。CloudBase 是第二阶段。
 
 ## 1. 技术选型
@@ -21,7 +21,7 @@
 | 本地适配器 | local-repository.js、local-operations.js、family-operations.js | 查询、业务命令、事项、模式、冲正、历史、幂等和业务规则 |
 | 本地事务/版本 | local-state.js、initial-state.js、wx-file-driver.js、year-partition.js | 主索引双槽、按业务年份历史文件、序列与校验、旧整库快照迁移、恢复 |
 | 领域 | miniprogram/domain | 纯规则；shared/domain 兼容测试入口，避免打包越根引用 |
-| 备份与存储设置 | services/local-backup.js、pages/data-backup | 设备存储模式设置、全量/分年本机备份、v1 容器与 v2 快照兼容、导入批次校验、容量提示及候选恢复 |
+| 备份与存储设置 | services/local-backup.js、pages/data-backup | 设备存储模式设置、本机与云端全量/分年备份、v1 容器与 v2 快照兼容、导入批次校验、容量提示及候选恢复 |
 | 家长验证 | services/parent-pin.js、services/parent-page.js | 设备缓存保存带随机盐的 bcrypt 校验值和限次状态，管理页面验证后加载业务数据，凭当前 PIN 或恢复码管理凭据 |
 | 打卡语音 | services/encouragement.js、assets/encouragement | 16 条随包 WAV。新增打卡后排除上次话术再随机选一句，文字和语音使用同一条话术，每段音频使用独立播放路径以避免缓存串句 |
 | 第二阶段 | cloudfunctions/familyGateway、repositories/cloudbase-*.js | 云端事务、家长隔离、分片迁移、同账号设备连接、分页下载和切回离线 |
@@ -55,4 +55,4 @@
 
 CloudBaseRepository 实现同一业务操作契约。云函数从微信上下文核验 AppID 与 OPENID，按家长隔离数据，并沿用现有业务规则和服务端业务日期。写操作用事务同时更新家庭索引与变化的历史页，发生版本冲突时重新读取余额、库存与请求记录。模拟测试覆盖并发及回滚。
 
-家庭快照经备份、只读锁、分片导入和对账后，由家长确认发布。源历史的操作者保留为导入元数据。同一微信账号可在另一设备主动连接。切回离线时，客户端暂停该设备的业务操作，分页下载并复核同一云端版本，提交本机后恢复业务。当前重点是真实环境验收、孩子绑定和独立云端备份文件。 [迁移契约](STORAGE_ARCHITECTURE.md#5-第二阶段-cloudbase-迁移)
+家庭快照经备份、只读锁、分片导入和对账后，由家长确认发布。源历史的操作者保留为导入元数据。同一微信账号可在另一设备主动连接。切回离线时，客户端暂停该设备的业务操作，分页下载并复核同一云端版本，提交本机后恢复业务。云端备份复用同一下载与版本校验流程，直接编码为现有备份格式。真实环境验收、孩子绑定和生产回滚流程仍待完成。 [迁移契约](STORAGE_ARCHITECTURE.md#5-第二阶段-cloudbase-迁移)

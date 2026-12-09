@@ -100,6 +100,8 @@ test('only a verified administrator clears both children and all local restore c
   h.files.set('/user/qmytodo-main-9.json', 'orphaned recovery slot');
   h.files.set('/user/QMyToDo-backup-123.json', 'abandoned share file');
   h.files.set('/user/QMyToDo-123-456-index.json', 'abandoned annual index');
+  h.files.set('/user/QMyToDo-cloud-backup-123.json', 'abandoned cloud share file');
+  h.files.set('/user/QMyToDo-cloud-123-456-2025.json', 'abandoned cloud annual file');
   h.files.set('/user/other-file.json', 'unrelated');
 
   await assert.rejects(createBackupService(h.store, administrator(false)).clearFamilyData('012345'), /PARENT_PIN_REQUIRED/);

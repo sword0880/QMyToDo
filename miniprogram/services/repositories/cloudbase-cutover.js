@@ -123,6 +123,13 @@ function createCloudCutover({ localStore, storage, envId, invoke }) {
         return family;
       });
     },
+    readCloudSnapshot() {
+      return exclusive(() => {
+        const marker = current();
+        if (!marker || marker.phase !== 'active') throw new Error('CLOUD_CUTOVER_NOT_ACTIVE');
+        return downloadCloudFamily(invoke, marker.familyId);
+      });
+    },
     returnOffline() {
       return exclusive(async () => {
         let marker = current();

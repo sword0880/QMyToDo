@@ -1,10 +1,17 @@
 <import src="../../templates/parent-lock.wxml" />
+<template name="annual-backup-files">
+  <view wx:if="{{annualFiles.length}}" class="description">请保存同一批次的索引文件和全部年度文件。单独年度文件不能整库恢复。</view>
+  <view wx:for="{{annualFiles}}" wx:key="id">
+    <view class="description">{{item.id === 'index' ? '家庭索引' : item.id + ' 年历史'}} · {{item.size}}</view>
+    <button class="secondary-button" disabled="{{busy}}" data-id="{{item.id}}" bindtap="onShareAnnual">分享此文件</button>
+  </view>
+</template>
 <template wx:if="{{!parentOpen}}" is="parent-lock" data="{{parentPrompt, parentBusy, parentInput, parentError}}" />
 <view wx:else class="page">
   <view class="card">
     <view class="section-title">存储模式</view>
     <view class="mode-status" aria-role="status">{{cloudPhase === 'unavailable' ? '存储状态待核验' : (cloudPhase === 'active' || cloudPhase === 'returning' ? '当前使用 CloudBase 模式' : '当前使用离线模式')}}</view>
-    <view wx:if="{{cloudPhase === 'active'}}" class="description">正在使用云端家庭。环境 {{cloudEnvId}}。下方可导出迁移前的本机资料。</view>
+    <view wx:if="{{cloudPhase === 'active'}}" class="description">正在使用云端家庭。环境 {{cloudEnvId}}。</view>
     <view wx:elif="{{cloudPhase === 'returning'}}" class="description">正在切换到离线模式，完成本机保存后即可继续使用。</view>
     <view wx:elif="{{cloudPhase && cloudPhase !== 'unavailable'}}" class="description">迁移期间本机资料暂时只读。完成对账后即可确认切换。</view>
     <block wx:elif="{{!cloudPhase}}">
@@ -29,6 +36,13 @@
     <button wx:if="{{cloudPhase === 'active' || cloudPhase === 'returning'}}" class="secondary-button" bindtap="onReturnOffline" loading="{{cloudPhase === 'returning' && busy}}" disabled="{{busy}}">{{cloudPhase === 'returning' ? '继续切换到离线' : '切换到离线模式'}}</button>
     <button wx:if="{{cloudPhase === 'returning'}}" class="secondary-button" bindtap="onCancelReturn" disabled="{{busy}}">取消切换</button>
   </view>
+  <view wx:if="{{cloudPhase === 'active'}}" class="card">
+    <view class="section-title">云端数据备份</view>
+    <view class="description">联网下载并核对云端资料后，导出到微信会话。备份包含家庭信息，请妥善保存。</view>
+    <button class="primary-button" bindtap="onExportCloud" disabled="{{busy}}">导出云端 JSON 备份</button>
+    <button class="secondary-button" bindtap="onPrepareCloudAnnual" disabled="{{busy}}">准备云端分年备份</button>
+    <template wx:if="{{annualSource === 'cloud'}}" is="annual-backup-files" data="{{annualFiles, busy}}" />
+  </view>
   <view class="card">
     <view class="section-title">💾 本地数据备份</view>
     <view class="description">{{healthLabel}}</view>
@@ -37,8 +51,7 @@
     <view class="description">{{cloudPhase === 'active' || cloudPhase === 'returning' ? '本区导出的是本机副本。' : '换机、清理微信数据或卸载前请导出本机备份，并妥善保存。'}}</view>
     <button class="primary-button" bindtap="onExport" disabled="{{busy}}" loading="{{busy}}">导出 JSON 备份（单文件）</button>
     <button class="secondary-button" bindtap="onPrepareAnnual" disabled="{{busy}}">准备分年 JSON 备份</button>
-    <view wx:if="{{annualFiles.length}}" class="description">请保存同一批次的索引文件和全部年度文件。单独年度文件不能整库恢复。</view>
-    <view wx:for="{{annualFiles}}" wx:key="id"><view class="description">{{item.id === 'index' ? '家庭索引' : item.id + ' 年历史'}} · {{item.size}}</view><button class="secondary-button" disabled="{{busy}}" data-id="{{item.id}}" bindtap="onShareAnnual">分享此文件</button></view>
+    <template wx:if="{{annualSource === 'local'}}" is="annual-backup-files" data="{{annualFiles, busy}}" />
     <view class="description">备份文件包含家庭信息，请只发送到自己可信的会话或保存位置，不要公开分享。文件不是加密文件。</view>
   </view>
   <view wx:if="{{health.status === 'unavailable' || showCandidates}}" class="card">

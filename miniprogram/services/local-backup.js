@@ -1,4 +1,4 @@
-const { localStateStore } = require('./repositories/index');
+const { localStateStore, getCloudCutover } = require('./repositories/index');
 const { validateState, migrateLegacy } = require('./repositories/local-state');
 const { splitState, joinState, fingerprint } = require('./repositories/year-partition');
 const { parentPin } = require('./parent-pin');
@@ -45,7 +45,7 @@ function decode(text) {
 
 const ANNUAL_INDEX = 'QMyToDo.AnnualBackupIndex';
 const ANNUAL_YEAR = 'QMyToDo.AnnualBackupYear';
-function encodeAnnual(state) {
+function encodeAnnual(state, prefix = 'QMyToDo') {
   validateState(state, true);
   const split = splitState(state);
   delete split.header.storageGeneration;
@@ -53,8 +53,8 @@ function encodeAnnual(state) {
   const exportedAt = new Date().toISOString();
   const years = split.parts.map((part) => ({ year: part.year, digest: fingerprint(JSON.stringify(part)) }));
   const index = { format: ANNUAL_INDEX, version: 1, bundleId, exportedAt, header: split.header, counts: split.counts, years };
-  const files = [{ id: 'index', name: 'QMyToDo-' + bundleId + '-index.json', text: JSON.stringify(index) }]
-    .concat(split.parts.map((part) => ({ id: part.year, name: 'QMyToDo-' + bundleId + '-' + part.year + '.json',
+  const files = [{ id: 'index', name: prefix + '-' + bundleId + '-index.json', text: JSON.stringify(index) }]
+    .concat(split.parts.map((part) => ({ id: part.year, name: prefix + '-' + bundleId + '-' + part.year + '.json',
       text: JSON.stringify({ format: ANNUAL_YEAR, version: 1, bundleId, year: part.year, part }) })));
   files.forEach((file) => {
     file.bytes = utf8Size(file.text);
@@ -167,4 +167,9 @@ function createBackupService(store, administrator = parentPin) {
   };
 }
 
-module.exports = Object.assign({ createBackupService, MAX_BYTES }, createBackupService(localStateStore));
+async function exportCloudBackup(annual) {
+  const snapshot = await getCloudCutover().readCloudSnapshot();
+  return annual ? encodeAnnual(snapshot, 'QMyToDo-cloud') : encode(snapshot);
+}
+
+module.exports = Object.assign({ createBackupService, exportCloudBackup, MAX_BYTES }, createBackupService(localStateStore));

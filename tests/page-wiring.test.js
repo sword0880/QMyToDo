@@ -166,6 +166,54 @@ test('prize management retries the same confirmed gift after reopening', async (
   assert.equal(cache.size, 0);
 });
 
+test('backup page shares the selected cloud export only in the parent area', async (t) => {
+  const files = new Map(), shared = [], errors = [];
+  const previousWx = global.wx;
+  global.wx = {
+    env: { USER_DATA_PATH: 'wxfile://usr' },
+    getFileSystemManager: () => ({
+      writeFileSync: (path, content) => files.set(path, content),
+      unlinkSync: (path) => files.delete(path)
+    }),
+    shareFileMessage({ filePath, fileName, success }) {
+      shared.push({ fileName, content: files.get(filePath) });
+      success();
+    },
+    showToast() {},
+    showModal: ({ content }) => errors.push(content)
+  };
+  t.after(() => { global.wx = previousWx; });
+  const annual = { id: 'index', name: 'QMyToDo-cloud-123-456-index.json', bytes: 5, text: 'index' };
+  const exportCloud = t.mock.method(backup, 'exportCloudBackup', async (byYear) => {
+    return byYear ? { files: [annual] } : 'snapshot';
+  });
+  const page = instance('pages/data-backup/index');
+  page.setData({ cloudPhase: 'active' });
+  await page.onExportCloud();
+  page.setData({ parentOpen: true, cloudPhase: '' });
+  await page.onPrepareCloudAnnual();
+  assert.equal(exportCloud.mock.callCount(), 0);
+
+  page.setData({ cloudPhase: 'active' });
+  await page.onExportCloud();
+  await page.onPrepareCloudAnnual();
+  assert.equal(page.data.annualSource, 'cloud');
+  assert.deepEqual(page.data.annualFiles, [{ id: 'index', name: annual.name, size: '0.0 KB' }]);
+  const shareIndex = { currentTarget: { dataset: { id: 'index' } } };
+  await page.onShareAnnual(shareIndex);
+  assert.match(shared[0].fileName, /^QMyToDo-cloud-backup-\d+\.json$/);
+  assert.deepEqual(shared.map(({ content }) => content), ['snapshot', 'index']);
+  assert.equal(files.size, 0);
+
+  exportCloud.mock.mockImplementation(async () => { throw new Error('CLOUD_EXPORT_CHANGED'); });
+  await page.onPrepareCloudAnnual();
+  await page.onShareAnnual(shareIndex);
+  assert.deepEqual(page.data.annualFiles, []);
+  assert.equal(page.data.busy, false);
+  assert.equal(shared.length, 2);
+  assert.match(errors[0], /云端资料有更新/);
+});
+
 test('clear-family form submits the PIN only after the final confirmation', async () => {
   const originalClear = backup.clearFamilyData;
   const submitted = [];

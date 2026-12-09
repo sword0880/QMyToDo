@@ -8,7 +8,7 @@ function call(api, options) {
 }
 
 Page(parentPage({
-  data: { busy: false, health: null, healthLabel: '', candidates: [], annualFiles: [], annualImportCount: 0,
+  data: { busy: false, health: null, healthLabel: '', candidates: [], annualSource: '', annualFiles: [], annualImportCount: 0,
     pinEnabled: false, confirmingClear: false, clearError: '', cloudEnvId: '', cloudPhase: '', cloudSummary: null },
   onShow() {
     this.refreshHealth();
@@ -35,55 +35,65 @@ Page(parentPage({
     return health;
   },
 
-  async shareBackup(previous, slot, annualFile) {
-    if (this.data.busy) return;
+  async shareBackup(build, filename = 'QMyToDo-backup-' + Date.now() + '.json') {
+    if (!this.data.parentOpen || this.data.busy) return;
     this.setData({ busy: true });
     let path;
     let fs;
     try {
       if (!wx.shareFileMessage || !wx.getFileSystemManager) throw new Error('FILE_API_UNAVAILABLE');
-      const text = annualFile ? annualFile.text : slot !== undefined ? backup.exportCandidate(slot) : previous ? backup.exportPreviousBackup() : backup.exportBackup();
-      const filename = annualFile ? annualFile.name : 'QMyToDo-backup-' + Date.now() + '.json';
+      const text = await build();
+      if (this._parentClosed) return;
       path = wx.env.USER_DATA_PATH + '/' + filename;
       fs = wx.getFileSystemManager();
       fs.writeFileSync(path, text, 'utf8');
       // User chooses the destination; no automatic external upload.
       await call((options) => wx.shareFileMessage(options), { filePath: path, fileName: filename });
-      wx.showToast({ title: '备份已分享', icon: 'success' });
+      if (!this._parentClosed) wx.showToast({ title: '备份已分享', icon: 'success' });
     } catch (error) {
-      this.showError(error);
+      if (!this._parentClosed) this.showError(error);
     } finally {
       if (path && fs) {
         try { fs.unlinkSync(path); } catch (error) { /* scratch file only */ }
       }
-      this.setData({ busy: false });
+      if (!this._parentClosed) this.setData({ busy: false });
     }
   },
 
-  onExport() { return this.shareBackup(false); },
-  onExportPrevious() { return this.shareBackup(true); },
-  onExportCandidate(event) { return this.shareBackup(false, event.currentTarget.dataset.slot); },
+  onExport() { return this.shareBackup(() => backup.exportBackup()); },
+  onExportPrevious() { return this.shareBackup(() => backup.exportPreviousBackup()); },
+  onExportCandidate(event) { return this.shareBackup(() => backup.exportCandidate(event.currentTarget.dataset.slot)); },
+  onExportCloud() {
+    if (!this.data.parentOpen || this.data.cloudPhase !== 'active') return;
+    return this.shareBackup(() => backup.exportCloudBackup(false), 'QMyToDo-cloud-backup-' + Date.now() + '.json');
+  },
   onShowCandidates() {
     if (this.data.busy) return;
     try { this.setData({ showCandidates: true, candidates: backup.listCandidates() }); } catch (error) { this.showError(error); }
   },
 
-  prepareAnnual(build) {
-    if (this.data.busy) return;
-    this.setData({ busy: true });
+  async prepareAnnual(build, source = 'local') {
+    if (!this.data.parentOpen || this.data.busy) return;
+    this._annualFiles = [];
+    this.setData({ busy: true, annualSource: '', annualFiles: [] });
     try {
-      const bundle = build();
+      const bundle = await build();
+      if (this._parentClosed) return;
       this._annualFiles = bundle.files;
-      this.setData({ annualFiles: bundle.files.map((file) => ({ id: file.id, name: file.name, size: (file.bytes / 1024).toFixed(1) + ' KB' })) });
-    } catch (error) { this.showError(error); }
-    finally { this.setData({ busy: false }); }
+      this.setData({ annualSource: source, annualFiles: bundle.files.map((file) => ({ id: file.id, name: file.name, size: (file.bytes / 1024).toFixed(1) + ' KB' })) });
+    } catch (error) { if (!this._parentClosed) this.showError(error); }
+    finally { if (!this._parentClosed) this.setData({ busy: false }); }
   },
-  onPrepareAnnual() { this.prepareAnnual(() => backup.exportAnnualBackup()); },
+  onPrepareAnnual() { return this.prepareAnnual(() => backup.exportAnnualBackup()); },
+  onPrepareCloudAnnual() {
+    if (!this.data.parentOpen || this.data.cloudPhase !== 'active') return;
+    return this.prepareAnnual(() => backup.exportCloudBackup(true), 'cloud');
+  },
   onPrepareAnnualPrevious() { this.prepareAnnual(() => backup.exportAnnualPreviousBackup()); wx.pageScrollTo({ scrollTop: 0, duration: 150 }); },
   onPrepareAnnualCandidate(event) { const slot = event.currentTarget.dataset.slot; this.prepareAnnual(() => backup.exportAnnualCandidate(slot)); wx.pageScrollTo({ scrollTop: 0, duration: 150 }); },
   onShareAnnual(event) {
     const file = (this._annualFiles || []).find((row) => row.id === String(event.currentTarget.dataset.id));
-    if (file) return this.shareBackup(false, undefined, file);
+    if (file) return this.shareBackup(() => file.text, file.name);
   },
   onResetAnnualImport() { this._annualImportTexts = []; this.setData({ annualImportCount: 0 }); },
   async onImportAnnual() {
@@ -305,7 +315,7 @@ Page(parentPage({
   discardBackupSelection() {
     this._annualFiles = [];
     this._annualImportTexts = [];
-    this.setData({ annualFiles: [], annualImportCount: 0, showCandidates: false, candidates: [] });
+    this.setData({ annualSource: '', annualFiles: [], annualImportCount: 0, showCandidates: false, candidates: [] });
   },
 
   finishClear() {
@@ -334,6 +344,11 @@ Page(parentPage({
       UNSUPPORTED_DATA_VERSION: '备份数据版本不受支持',
       UNSUPPORTED_BACKUP_VERSION: '备份格式版本不受支持，请升级小程序',
       NO_PRE_RESTORE_BACKUP: '尚无恢复前副本',
+      CLOUD_UNAVAILABLE: '云端暂时无法连接，请检查网络后重试',
+      CLOUD_EXPORT_CHANGED: '下载期间云端资料有更新，请重试以取得同一版本的备份',
+      CLOUD_CUTOVER_NOT_ACTIVE: '请先连接云端家庭，再导出云端备份',
+      CLOUD_CUTOVER_BUSY: '另一项存储操作正在进行，请稍后重试',
+      INVALID_CLOUD_RESPONSE: '云端资料校验失败，无法生成备份。请稍后重试',
       FILE_API_UNAVAILABLE: '当前微信版本不支持文件备份，请升级微信'
     };
     wx.showModal({

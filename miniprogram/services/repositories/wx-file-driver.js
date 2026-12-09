@@ -9,7 +9,7 @@ const FILE_NAMES = { [STORAGE_KEY]: 'main', [PRE_RESTORE_KEY]: 'pre-restore' };
 const RECOVERY_SLOTS = Array.from({ length: 8 }, (_, i) => i + 2);
 const RESET_SLOTS = [10, 11];
 const SLOTS = [0, 1, ...RECOVERY_SLOTS, ...RESET_SLOTS];
-const FAMILY_FILES = /^(?:qmytodo-(?:main|pre-restore)-(?:\d+|year-\d{4}-[0-9-]+)|QMyToDo-(?:backup-\d+|\d+-\d+-(?:index|\d{4})))\.json$/;
+const FAMILY_FILES = /^(?:qmytodo-(?:main|pre-restore)-(?:\d+|year-\d{4}-[0-9-]+)|QMyToDo-(?:cloud-)?(?:backup-\d+|\d+-\d+-(?:index|\d{4})))\.json$/;
 
 function createWxFileDriver(getWx) {
   const migration = new Map();
