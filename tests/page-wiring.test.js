@@ -7,6 +7,7 @@ const app = require('../miniprogram/app.json');
 const api = require('../miniprogram/services/api');
 const { clips, createEncouragement } = require('../miniprogram/services/encouragement');
 const { createInitialState } = require('../miniprogram/services/repositories/initial-state');
+const { correction } = require('../miniprogram/services/repositories/family-operations');
 const { parentPin } = require('../miniprogram/services/parent-pin');
 const backup = require('../miniprogram/services/local-backup');
 
@@ -164,6 +165,60 @@ test('prize management retries the same confirmed gift after reopening', async (
   assert.deepEqual(calls[0], calls[1]);
   assert.equal(reopened.data.pendingGrant, false);
   assert.equal(cache.size, 0);
+});
+
+test('history retries a committed correction after reopening without adjusting points twice', async (t) => {
+  const state = createInitialState(), cache = new Map(), calls = [];
+  let modal, failToSave = true;
+  const oldWx = global.wx;
+  global.wx = {
+    getStorageSync: (key) => cache.get(key),
+    setStorageSync(key, value) {
+      if (failToSave) throw new Error('CACHE_FULL');
+      cache.set(key, structuredClone(value));
+    },
+    removeStorageSync: (key) => cache.delete(key),
+    showToast() {},
+    showModal(options) { modal = options; }
+  };
+  t.after(() => { global.wx = oldWx; });
+  t.mock.method(parentPin, 'isEnabled', () => false);
+  t.mock.method(api, 'storageMode', () => ({ phase: 'active', envId: 'test-env' }));
+  t.mock.method(api, 'bootstrap', async () => ({ familyId: state.familyId, children: state.children, storageGeneration: 'generation' }));
+  t.mock.method(api, 'getHistory', async ({ childId }) => ({ child: state.children.find((child) => child.childId === childId),
+    rows: [], total: 0, hasMore: false, revision: state.revision }));
+  t.mock.method(api, 'correction', async (payload) => {
+    calls.push(payload);
+    const result = correction(state, payload);
+    if (calls.length === 1) throw new Error('CLOUD_UNAVAILABLE');
+    return result;
+  });
+
+  const first = instance('pages/history/index');
+  first.onLoad({ childId: 'child-2', kind: 'corrections' });
+  await first.onShow();
+  first.setData({ delta: '5', reason: '补录积分' });
+  first.onAdjust();
+  await modal.success({ confirm: true });
+  assert.equal(calls.length, 0);
+
+  failToSave = false;
+  first.onAdjust();
+  await modal.success({ confirm: true });
+  assert.equal(state.children[1].pointBalance, 5);
+  assert.equal(cache.size, 1);
+  first.onUnload();
+
+  const reopened = instance('pages/history/index');
+  reopened.onLoad({ childId: 'child-1' });
+  await reopened.onShow();
+  assert.match(reopened.data.pendingCorrectionLabel, /二宝.*5/);
+  await reopened.onRetryCorrection();
+  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(state.children.map((child) => child.pointBalance), [0, 5]);
+  assert.equal(state.corrections.length, 1);
+  assert.equal(cache.size, 0);
+  assert.equal(reopened.data.pendingCorrectionLabel, '');
 });
 
 test('backup page shares the selected cloud export only in the parent area', async (t) => {

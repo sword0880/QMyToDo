@@ -49,9 +49,14 @@ function createCloudFamilyStore(db) {
     return rows;
   }
 
-  async function readState(head) {
+  function readHeader(head) {
     const state = JSON.parse(head.header);
     if (state.familyId !== head.familyId || state.revision !== head.revision) throw new Error('CLOUD_DATA_INCOMPLETE');
+    return state;
+  }
+
+  async function readState(head) {
+    const state = readHeader(head);
     await Promise.all(HISTORY.map(async (kind) => {
       const count = head.counts[kind];
       if (kind === DRAW_CHANCE_HISTORY && count === undefined) return;
@@ -107,7 +112,7 @@ function createCloudFamilyStore(db) {
     }
   }
 
-  async function writeRevision(ownerId, expected, next) {
+  async function writeRevision(ownerId, expected, next, dashboard = null) {
     if (next.revision !== expected.revision + 1 || next.familyId !== expected.familyId) throw new Error('INVALID_CLOUD_REVISION');
     const packed = unpack(next);
     if (HISTORY.some((kind) => (packed.counts[kind] || 0) - (expected.counts[kind] || 0) > 1)) throw new Error('CLOUD_MUTATION_TOO_LARGE');
@@ -117,14 +122,14 @@ function createCloudFamilyStore(db) {
       if (!current || current.revision !== expected.revision || current.datasetId !== expected.datasetId) return false;
       for (const page of pages) await writePage(transaction, page);
       await write(transaction, COLLECTIONS.heads, ownerId, {
-        ...packed, datasetId: current.datasetId, familyId: current.familyId, revision: next.revision,
+        ...packed, dashboard, datasetId: current.datasetId, familyId: current.familyId, revision: next.revision,
         publishedMigration: current.publishedMigration || ''
       });
       return true;
     });
   }
 
-  async function publish(ownerId, state, migrationId = '') {
+  async function publish(ownerId, state, migrationId = '', dashboard = null) {
     const datasetId = randomUUID();
     const packed = unpack(state);
     const pages = Array.from(changedPages(datasetId, state, {}));
@@ -145,7 +150,7 @@ function createCloudFamilyStore(db) {
         await write(transaction, COLLECTIONS.imports, ownerId, { migrationId, status: 'published', descriptor: job.descriptor });
       } else if (job && ['staging', 'cancelling'].includes(job.status)) return 'importOpen';
       await write(transaction, COLLECTIONS.heads, ownerId, {
-        ...packed, datasetId, familyId: state.familyId, revision: state.revision, publishedMigration: migrationId
+        ...packed, dashboard, datasetId, familyId: state.familyId, revision: state.revision, publishedMigration: migrationId
       });
       return 'published';
     });
@@ -223,7 +228,7 @@ function createCloudFamilyStore(db) {
     }
   }
 
-  return { getHead, readState, readExportPage, writeRevision, publish, beginImport, putPart, readImport, cancelImport, removeImportParts };
+  return { getHead, readHeader, readState, readExportPage, writeRevision, publish, beginImport, putPart, readImport, cancelImport, removeImportParts };
 }
 
 module.exports = { createCloudFamilyStore, COLLECTIONS, documentId, PAGE_ROWS, HISTORY, DRAW_CHANCE_HISTORY };

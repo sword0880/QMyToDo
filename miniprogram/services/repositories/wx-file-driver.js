@@ -13,6 +13,7 @@ const FAMILY_FILES = /^(?:qmytodo-(?:main|pre-restore)-(?:\d+|year-\d{4}-[0-9-]+
 
 function createWxFileDriver(getWx) {
   const migration = new Map();
+  const swept = new Set();
   const nameFor = (key) => {
     if (!Object.prototype.hasOwnProperty.call(FILE_NAMES, key)) throw new Error('UNKNOWN_LOCAL_STORAGE_KEY');
     return FILE_NAMES[key];
@@ -109,7 +110,10 @@ function createWxFileDriver(getWx) {
   }
   function readRefs(key, slot) {
     if (!slotExists(key, slot)) return [];
-    return getIndexRefs(key, parse(readSlot(key, slot)));
+    const index = JSON.parse(readSlot(key, slot));
+    if (index && index.format === INDEX_FORMAT) return getIndexRefs(key, index);
+    if (index && ((Array.isArray(index.children) && index.years === undefined) || index.format === 'QMyToDo.RecoveryEvidence')) return [];
+    throw new Error('LOCAL_ACTIVE_PARTITION_INVALID');
   }
   function prepareIndex(key, value, current, created) {
     if (!canPartition(value)) return JSON.stringify(value);
@@ -133,23 +137,26 @@ function createWxFileDriver(getWx) {
     });
     return JSON.stringify({ format: INDEX_FORMAT, version: 1, header: split.header, counts: split.counts, years: refs });
   }
-  // Only remove superseded immutable part versions after a successful publish,
-  // and only when none of the remaining index slots references them.
-  function collectUnused(key, overwrittenRefs) {
+  // An inactive slot can be a recovery candidate even after a failed publish.
+  function collectUnused(key, candidates) {
     try {
+      const prefix = 'qmytodo-' + nameFor(key) + '-year-';
       const referenced = new Set();
       SLOTS.forEach((slot) => readRefs(key, slot).forEach((ref) => referenced.add(ref.file)));
-      overwrittenRefs.forEach((ref) => {
-        if (!referenced.has(ref.file) && validPartName(key, ref.file, ref.year) && exists(root() + '/' + ref.file)) {
-          try { fileSystem().unlinkSync(root() + '/' + ref.file); } catch (error) { /* retained orphan, no business loss */ }
+      const files = candidates || fileSystem().readdirSync(root());
+      for (const file of files) {
+        if (file.startsWith(prefix) && /^\d{4}-[0-9-]+\.json$/.test(file.slice(prefix.length)) && !referenced.has(file)) {
+          try { fileSystem().unlinkSync(root() + '/' + file); }
+          catch (error) { if (!isMissingFile(error)) return false; }
         }
-      });
-    } catch (error) { /* damaged candidate: conserve files instead of guessing */ }
+      }
+      return true;
+    } catch (error) { return false; /* damaged candidate: keep its possible files */ }
   }
   function publish(key, slot, value, current, repair) {
     const path = pathFor(key, slot), created = [];
-    let overwrittenRefs = [];
-    try { overwrittenRefs = readRefs(key, slot); } catch (error) { /* do not delete unknown references */ }
+    let overwritten = [];
+    try { overwritten = readRefs(key, slot).map((ref) => ref.file); } catch (error) { swept.delete(key); }
     let staged = false;
     try {
       const text = prepareIndex(key, value, repair ? null : current, created);
@@ -169,15 +176,19 @@ function createWxFileDriver(getWx) {
             created.forEach((file) => { if (exists(file)) fileSystem().unlinkSync(file); });
           }
         }
+        if (staged && current && pointer && [current.activeSlot, slot].includes(pointer.activeSlot)) {
+          if (!collectUnused(key, overwritten)) swept.delete(key);
+        }
       } catch (cleanupError) { /* conserve files if outcome unknown */ }
       throw classifyStorageError(error);
     }
     migration.set(key, false);
-    collectUnused(key, overwrittenRefs);
+    if (!collectUnused(key, overwritten)) swept.delete(key);
   }
   function set(key, value) {
     const current = manifest(key);
     if (!current && SLOTS.some((slot) => slotExists(key, slot))) throw new Error('INVALID_LOCAL_MANIFEST');
+    if (current && !swept.has(key) && slotExists(key, current.activeSlot) && collectUnused(key)) swept.add(key);
     publish(key, current && current.activeSlot === 0 ? 1 : 0, value, current, false);
   }
   function candidates(key) {
@@ -219,7 +230,8 @@ function createWxFileDriver(getWx) {
       'qmytodo.activeChildId', 'qmytodo.encouragementEnabled'];
     return {
       files: fileSystem().readdirSync(root()).filter((file) => file !== keptFile && FAMILY_FILES.test(file)),
-      keys: platform().getStorageInfoSync().keys.filter((key) => keys.includes(key) || key.startsWith('qmytodo.pendingDraw.'))
+      keys: platform().getStorageInfoSync().keys.filter((key) => keys.includes(key)
+        || key.startsWith('qmytodo.pendingDraw.') || key.startsWith('qmytodo.pendingCorrection.local.'))
     };
   }
 
@@ -239,6 +251,7 @@ function createWxFileDriver(getWx) {
       for (const key of targets.keys) platform().removeStorageSync(key);
       platform().setStorageSync(manifestKey(STORAGE_KEY), { version: 1, activeSlot });
       migration.clear();
+      swept.clear();
     } catch (error) { throw new Error('LOCAL_CLEAR_INCOMPLETE'); }
   }
 

@@ -19,7 +19,12 @@
       <button size="mini" bindtap="onClearDate">全部</button>
     </view>
   </view>
-  <view wx:if="{{kind === 'corrections'}}" class="card">
+  <view wx:if="{{pendingCorrectionLabel}}" class="card">
+    <view class="section-title">纠错结果待确认</view>
+    <view class="tip">{{pendingCorrectionLabel}}</view>
+    <button class="primary-button" disabled="{{busy || loading}}" bindtap="onRetryCorrection">重试本次纠错</button>
+  </view>
+  <view wx:if="{{kind === 'corrections' && !pendingCorrectionLabel}}" class="card">
     <view class="section-title">家长积分调整</view>
     <input class="field" type="text" value="{{delta}}" placeholder="分值，如 +2 或 -1" data-field="delta" bindinput="onInput"/>
     <input class="field" value="{{reason}}" maxlength="120" placeholder="填写调整原因（必填）" data-field="reason" bindinput="onInput"/>
@@ -34,8 +39,8 @@
         <view class="name">{{item.taskSnapshot.icon}} {{item.taskSnapshot.title}}</view>
         <view class="tip">{{item.businessDate}} · {{item.reversal ? '已冲正' : '有效完成 +1 分'}}{{item.taskSnapshot.legacy ? ' · 旧版快照' : ''}}</view>
         <view wx:if="{{item.reversal}}" class="tip">冲正原因：{{item.reversal.reason}}</view>
-        <button wx:elif="{{correctionId !== item.completionId}}" size="mini" class="warn" disabled="{{busy}}" data-completion-id="{{item.completionId}}" bindtap="onSelectCorrection">撤销打卡</button>
-        <view wx:if="{{correctionId === item.completionId}}">
+        <button wx:elif="{{correctionId !== item.completionId && !pendingCorrectionLabel}}" size="mini" class="warn" disabled="{{busy}}" data-completion-id="{{item.completionId}}" bindtap="onSelectCorrection">撤销打卡</button>
+        <view wx:if="{{correctionId === item.completionId && !pendingCorrectionLabel}}">
           <input class="field" value="{{reason}}" maxlength="120" placeholder="填写撤销原因（必填）" data-field="reason" bindinput="onInput"/>
           <button size="mini" class="warn" disabled="{{busy || loading}}" bindtap="onReverse">确认冲正 -1 分</button>
           <button size="mini" bindtap="onCancelCorrection" disabled="{{busy}}">取消</button>

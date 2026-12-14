@@ -96,7 +96,7 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
       return { migrationId, descriptor, counts, balances, status: 'verified' };
     }
     if (args.sourceRevision !== descriptor.sourceRevision || args.checksum !== descriptor.checksum) throw new Error('CLOUD_IMPORT_SOURCE_MISMATCH');
-    const result = await store.publish(ownerId, state, migrationId);
+    const result = await store.publish(ownerId, state, migrationId, operations.buildDashboardSummary(state));
     if (result === 'familyExists') throw new Error('CLOUD_FAMILY_EXISTS');
     if (result === 'notStaging') throw new Error('CLOUD_IMPORT_NOT_STAGING');
     try { await store.removeImportParts(migrationId); } catch (error) { /* Publication already committed. */ }
@@ -106,12 +106,17 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
   async function runBusinessOperation(ownerId, operation, args, expectedFamilyId = '') {
     const actor = { actorId: 'wechat-' + ownerId, actorType: 'parent', source: 'wechat' };
     const input = CHILD_QUERIES.has(operation) ? args.childId : args;
-    const readOnly = operation === 'bootstrap' || operation === 'getHistory' || CHILD_QUERIES.has(operation)
+    const readOnly = operation === 'getHistory' || operation === 'getRewards'
       || (['managePrizes', 'manageTasks'].includes(operation) && args.action === 'list');
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const head = await store.getHead(ownerId);
       if (!head) throw new Error('CLOUD_FAMILY_REQUIRED');
       if (expectedFamilyId && head.familyId !== expectedFamilyId) throw new Error('CLOUD_FAMILY_MISMATCH');
+      if (operation === 'bootstrap') return operations.bootstrap(store.readHeader(head));
+      if (operation === 'getDashboard') {
+        const dashboard = operations.getDashboard(store.readHeader(head), input, head.dashboard);
+        return dashboard || operations.getDashboard(await store.readState(head), input);
+      }
       const state = await store.readState(head);
       if (readOnly) return operations[operation](state, input, actor);
       const before = JSON.stringify(state);
@@ -120,7 +125,7 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
       if (JSON.stringify(state) === before) return result;
       state.revision += 1;
       validateState(state);
-      if (await store.writeRevision(ownerId, head, state)) return result;
+      if (await store.writeRevision(ownerId, head, state, operations.buildDashboardSummary(state))) return result;
     }
     throw new Error('CLOUD_WRITE_CONFLICT');
   }
@@ -151,7 +156,8 @@ function createFamilyGateway({ store, operations, createInitialState, validateSt
       const ownerId = documentId(context.APPID, context.OPENID);
       let result;
       if (operation === 'initializeFamily') {
-        const outcome = await store.publish(ownerId, makeFamily(createInitialState(), ownerId, false));
+        const state = makeFamily(createInitialState(), ownerId, false);
+        const outcome = await store.publish(ownerId, state, '', operations.buildDashboardSummary(state));
         if (outcome === 'importOpen') throw new Error('CLOUD_IMPORT_ALREADY_OPEN');
         result = await runBusinessOperation(ownerId, 'bootstrap', {});
       } else if (BUSINESS_OPERATIONS.has(operation)) {

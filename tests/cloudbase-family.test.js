@@ -11,12 +11,13 @@ const { createCloudBaseRepository, createCloudBaseTransport } = require('../mini
 const { METHODS } = require('../miniprogram/services/repositories/contract');
 const { createCloudCutover, createCloudCutoverStorage } = require('../miniprogram/services/repositories/cloudbase-cutover');
 const importProtocol = require('../miniprogram/services/repositories/cloudbase-import');
-const appId = require('../project.config.json').appid;
+const appId = 'wx0000000000000001';
 
 function harness() {
   let tables = {};
   let tail = Promise.resolve();
   let failedKind;
+  let historyPagesRead = 0;
   const copy = (value) => value === undefined ? undefined : structuredClone(value);
 
   function collection(access, name, transaction = false) {
@@ -41,7 +42,9 @@ function harness() {
           async get() {
             const matches = Object.values(table()).filter((row) => Object.keys(filter).every((key) => row[key] === filter[key]));
             if (field) matches.sort((left, right) => left[field] - right[field]);
-            return { data: copy(matches.slice(skipped, skipped + count)) };
+            const data = matches.slice(skipped, skipped + count);
+            if (name === COLLECTIONS.history) historyPagesRead += data.length;
+            return { data: copy(data) };
           }
         };
       }
@@ -79,7 +82,8 @@ function harness() {
     const call = createCloudBaseTransport(() => cloud, 'test-env');
     return { cloud, call, repository: createCloudBaseRepository(call), migration: importProtocol.createCloudImport(call), initialized: () => initialized };
   }
-  return { client, store, rows: (name) => tables[name] || {}, fail: (kind) => { failedKind = kind; } };
+  return { client, store, rows: (name) => tables[name] || {},
+    historyPagesRead: () => historyPagesRead, fail: (kind) => { failedKind = kind; } };
 }
 
 test('CloudBase adapter implements the v2 contract and scopes data to trusted WeChat identity', async () => {
@@ -113,6 +117,46 @@ test('CloudBase adapter implements the v2 contract and scopes data to trusted We
   await api.correction({ childId, requestId: 'cloud-reversal', kind: 'reversal', completionId: responses[0].completion.completionId, reason: '重复核对' });
   assert.equal((await api.getHistory({ childId, kind: 'completions' })).rows[0].reversal.reason, '重复核对');
   assert.equal((await api.getRewards(childId)).points.points, 0);
+});
+
+test('cloud home reads the current dashboard without history and falls back for old heads', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-09T15:59:00Z') });
+  const h = harness(), owner = h.client('home-parent'), api = owner.repository;
+  const { familyId } = await owner.call('initializeFamily');
+  const ownerId = documentId(appId, 'home-parent');
+  const childId = 'child-1', taskId = 'task_bed';
+  const { completion } = await api.checkInTask({ childId, taskId, requestId: 'home-checkin' });
+  const before = h.historyPagesRead();
+  const bootstrap = await api.bootstrap();
+  const current = await api.getDashboard(childId);
+  assert.equal(bootstrap.familyId, familyId);
+  assert.equal(current.tasks.find((task) => task.taskId === taskId).completed, true);
+  assert.equal(current.points.points, 1);
+  assert.equal(h.historyPagesRead(), before);
+
+  delete h.rows(COLLECTIONS.heads)[ownerId].dashboard;
+  await api.bootstrap();
+  assert.equal(h.historyPagesRead(), before);
+  assert.deepEqual(await api.getDashboard(childId), current);
+  assert.ok(h.historyPagesRead() > before);
+
+  h.fail('corrections');
+  const reversal = { childId, kind: 'reversal', completionId: completion.completionId, requestId: 'home-reversal', reason: '重复核对' };
+  await assert.rejects(api.correction(reversal), /SIMULATED_HISTORY_FAILURE/);
+  assert.deepEqual(await api.getDashboard(childId), current);
+  h.fail(undefined);
+  await api.correction(reversal);
+  await api.managePrizes({ action: 'grantDrawChances', childId, quantity: 1, requestId: 'home-gift' });
+  await api.checkInTask({ childId, taskId, requestId: 'home-checkin-again' });
+  const after = h.historyPagesRead();
+  assert.equal((await api.getDashboard(childId)).tasks.find((task) => task.taskId === taskId).completed, true);
+  t.mock.timers.setTime(Date.parse('2026-12-09T16:01:00Z'));
+  const nextDay = await api.getDashboard(childId);
+  assert.equal(nextDay.businessDate, '2026-12-10');
+  assert.equal(nextDay.tasks.find((task) => task.taskId === taskId).completed, false);
+  assert.equal(nextDay.points.points, 1);
+  assert.equal(nextDay.drawChances, 1);
+  assert.equal(h.historyPagesRead(), after);
 });
 
 test('cloud draw retries and transactions persist stock, points and history together', async () => {

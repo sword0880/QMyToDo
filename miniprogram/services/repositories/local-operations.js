@@ -19,25 +19,44 @@ function getDrawRecordId(childId, requestId) {
 function bootstrap(state) {
   return {
     familyId: state.familyId,
+    storageGeneration: state.storageGeneration || '',
     children: state.children,
     familySettings: family.effectiveSettings(state.familySettings),
     tasks: state.tasks
   };
 }
 
-function getDashboard(state, childId) {
-  const child = getChild(state, childId);
-  if (!child) {
-    throw new Error('CHILD_NOT_FOUND');
-  }
-
-  const businessDate = getLocalBusinessDate(state.familySettings.timezone);
-  const settings = family.effectiveSettings(state.familySettings, businessDate);
+function completedTaskIds(state, childId, businessDate) {
   const reversed = new Set(state.corrections.filter((row) => row.kind === 'reversal').map((row) => row.completionId));
-  const completedIds = state.completions
+  return state.completions
     .filter((item) => item.childId === childId && item.businessDate === businessDate && !reversed.has(item.completionId))
     .map((item) => item.taskId);
+}
 
+function buildDashboardSummary(state) {
+  const businessDate = getLocalBusinessDate(state.familySettings.timezone);
+  const latestCompletionDate = state.completions.reduce((latest, row) => row.businessDate > latest ? row.businessDate : latest, '');
+  return {
+    businessDate,
+    latestCompletionDate,
+    children: state.children.map(({ childId }) => ({
+      childId,
+      completedIds: completedTaskIds(state, childId, businessDate),
+      drawChances: getDrawChanceBalance(state, childId)
+    }))
+  };
+}
+
+function getDashboard(state, childId, summary) {
+  const child = getChild(state, childId);
+  if (!child) throw new Error('CHILD_NOT_FOUND');
+  const businessDate = getLocalBusinessDate(state.familySettings.timezone);
+  const cached = summary && summary.children.find((row) => row.childId === childId);
+  const canUseSummary = cached && (summary.businessDate === businessDate || businessDate > summary.latestCompletionDate);
+  if (!canUseSummary && !state.completions) return null;
+  const completedIds = canUseSummary ? (summary.businessDate === businessDate ? cached.completedIds : [])
+    : completedTaskIds(state, childId, businessDate);
+  const settings = family.effectiveSettings(state.familySettings, businessDate);
   const dailyPoints = child.dailyPointDate === businessDate
     ? child.dailyPointBalance
     : 0;
@@ -57,7 +76,7 @@ function getDashboard(state, childId) {
     familySettings: settings,
     businessDate,
     points,
-    drawChances: getDrawChanceBalance(state, childId),
+    drawChances: canUseSummary ? cached.drawChances : getDrawChanceBalance(state, childId),
     tasks: state.tasks
       .filter((task) => family.taskAvailable(task, childId, businessDate))
       .sort((a, b) => a.sort - b.sort)
@@ -433,4 +452,4 @@ function updateChildProfile(state, options) {
   return child;
 }
 
-module.exports = { bootstrap, getDashboard, checkInTask, getRewards, managePrizes, drawPrize, updateChildProfile, ...family };
+module.exports = { bootstrap, getDashboard, buildDashboardSummary, checkInTask, getRewards, managePrizes, drawPrize, updateChildProfile, ...family };

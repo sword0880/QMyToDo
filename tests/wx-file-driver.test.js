@@ -94,6 +94,8 @@ test('only a verified administrator clears both children and all local restore c
   h.cache.set('qmytodo.activeChildId', 'child-2');
   h.cache.set('qmytodo.encouragementEnabled', false);
   h.cache.set('qmytodo.pendingDraw.child-2.old', 'pending-request');
+  h.cache.set('qmytodo.pendingCorrection.local.family.old', { reason: 'previous correction' });
+  h.cache.set('qmytodo.pendingCorrection.cloud.test-env.family.old', { reason: 'cloud correction' });
   h.cache.set('qmytodo.parentPin.v1', 'device credential');
   h.cache.set('unrelated-setting', true);
   h.files.set('/user/qmytodo-main-year-2025-1-2.json', 'orphaned partition');
@@ -120,7 +122,9 @@ test('only a verified administrator clears both children and all local restore c
   for (const key of ['completions', 'corrections', 'pointLedger', 'drawRecords']) assert.deepEqual(fresh[key], []);
   assert.throws(() => backup.exportPreviousBackup(), /NO_PRE_RESTORE_BACKUP/);
   assert.deepEqual(backup.listCandidates().map(({ completionCount }) => completionCount), [0]);
-  assert.deepEqual([...h.cache.keys()].sort(), [POINTER, 'qmytodo.parentPin.v1', 'unrelated-setting']);
+  assert.deepEqual([...h.cache.keys()].sort(), [
+    POINTER, 'qmytodo.parentPin.v1', 'qmytodo.pendingCorrection.cloud.test-env.family.old', 'unrelated-setting'
+  ]);
   assert.equal(h.cache.get('qmytodo.parentPin.v1'), 'device credential');
   assert.deepEqual([...h.files.keys()].sort(), ['/user/other-file.json', '/user/qmytodo-main-10.json']);
   await h.newRepository().checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
@@ -194,6 +198,27 @@ test('interrupted inactive-file write and failed pointer publish preserve the co
   const restart = h.newRepository();
   await restart.checkInTask({ childId: 'child-1', taskId: 'task_wakeup' });
   assert.equal(h.driver.get(STORAGE_KEY).children[0].pointBalance, 1);
+});
+
+test('repeated failed pointer writes discard only unreferenced yearly files', async () => {
+  const h = harness(), repo = h.newRepository();
+  await repo.bootstrap();
+  h.files.set('/user/qmytodo-main-year-2025-1-2.json', 'unreferenced file from a previous run');
+  h.files.set('/user/other.json', 'unrelated');
+  h.failPointer(true);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await assert.rejects(repo.checkInTask({ childId: 'child-1', taskId: 'task_bed', requestId: 'retry-' + attempt }),
+      /POINTER_WRITE_FAILED/);
+    assert.equal((await repo.getDashboard('child-1')).points.points, 0);
+    const inactive = JSON.parse(h.files.get('/user/qmytodo-main-1.json'));
+    assert.deepEqual([...h.files.keys()].filter((path) => path.includes('main-year-')),
+      inactive.years.map((part) => '/user/' + part.file));
+  }
+  h.failPointer(false);
+  await repo.checkInTask({ childId: 'child-1', taskId: 'task_bed', requestId: 'retry-success' });
+  assert.equal((await h.newRepository().getDashboard('child-1')).points.points, 1);
+  assert.equal([...h.files.keys()].filter((path) => path.includes('main-year-')).length, 1);
+  assert.equal(h.files.get('/user/other.json'), 'unrelated');
 });
 
 test('failed initial file publish can be retried without discarding a legacy cache', async () => {
